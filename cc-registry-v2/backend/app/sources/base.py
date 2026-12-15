@@ -21,7 +21,7 @@ from typing import Optional
 @dataclass(frozen=True)
 class DiscoveredImageRef:
     """
-    One concrete image build that a source has found for a CodeCollection.
+    One concrete image build that a source has found for a Plugin.
 
     A "ref" maps 1:1 to an OCI image tag we will track in the catalog. For
     example a CC built from `main` at commit `c1a2b3d…` against a runtime
@@ -45,7 +45,7 @@ class DiscoveredImageRef:
 
 class ImageSource(ABC):
     """
-    Abstract source of CodeCollection image metadata.
+    Abstract source of Plugin image metadata.
 
     Subclasses must be safe to call on a schedule from a Celery worker:
     no global mutable state, network errors should raise rather than
@@ -57,7 +57,7 @@ class ImageSource(ABC):
     @abstractmethod
     def discover_refs(self, cc: dict) -> list[DiscoveredImageRef]:
         """
-        Return every image build currently known for this CodeCollection.
+        Return every image build currently known for this Plugin.
 
         `cc` is the raw mapping from `codecollections.yaml` (slug, git_url,
         image_registry, image_source, etc.) so a source can read any

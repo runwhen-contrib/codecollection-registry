@@ -25,18 +25,18 @@ The RunWhen Skills Registry is a public-facing web app for browsing, searching, 
 
 ## Terminology
 
-The codecollection-registry uses **two parallel vocabularies**: a new user-facing vocabulary that aligns with industry/agent terminology, and a legacy internal vocabulary that remains in source code, JSON `type` enums, DB columns, MCP tool function names, and API paths. **All display surfaces — UI, MCP markdown output, chat replies, docs, GitHub issue templates — should use the new vocabulary.** Internal identifiers stay byte-identical for backward compatibility with existing integrations (workspace platform, MCP clients, runner, external scripts).
+The codecollection-registry uses **two parallel vocabularies**: a new user-facing vocabulary that aligns with industry/agent terminology, and a legacy internal vocabulary that remains in source code, JSON `type` enums, DB columns, MCP tool function names, and API paths. **All display surfaces — UI, MCP markdown output, chat replies, docs, GitHub issue templates — should use the new vocabulary.** Internal identifiers stay byte-identical for backward compatibility with existing integrations (workspace platform, MCP clients, runner, external scripts), **except the CodeCollection layer, which is now renamed to Plugin** (class `Plugin`, tables `plugins` / `plugin_versions` / `plugin_metrics` / `vector_plugins`, column `plugin_id`, paths `/api/v1/plugins*`). The old `codecollection*` names are kept as deprecated aliases for one release.
 
 ### Vocabulary mapping (2026)
 
-| Internal name (unchanged) | New display name | Behavioral definition |
+| Internal name | New display name | Behavioral definition |
 |---|---|---|
 | `Task` (registry concept) | **Task** | Any invocable unit; every Task is either a Runbook or a Monitor. |
 | `CodeBundle` | **Skill** | Reusable, parameterizable package containing one or more Tasks. Lives in the registry. Vars and secrets are unresolved placeholders. |
 | (no internal equivalent — runtime concept) | **Runtime Skill** | The runtime instantiation of a Skill inside a workspace, with vars/secrets materialized against real infrastructure. The registry itself never holds runtime Skills — only the registry-side Skill. "Skill" is also used colloquially as the umbrella word in user-facing page titles (e.g. "All Skills") because it reads naturally and aligns with Anthropic Agent Skills / industry usage. |
 | `SLI` (`type: "SLI"`) | **Monitor** | A Task that runs on a schedule, continuously, in the background. Emits a 0–1 numeric value. |
 | `TaskSet` (`type: "TaskSet"`) | **Runbook** | A Task that is invoked on demand in response to an event or request. Emits structured findings with next-steps. |
-| `CodeCollection` | **Plugin** | Git-repo-level grouping of Skills. |
+| `Plugin` (`plugins` tables, `plugin_id`, `/api/v1/plugins*`) | **Plugin** | Git-repo-level grouping of Skills. Renamed from `CodeCollection`; the old names remain as aliases for one release. |
 
 Tagline (for chat/docs/intro copy): *"A Skill packages Tasks. Monitors are Tasks that run themselves on a schedule. Runbooks are Tasks that run on demand."*
 
@@ -54,12 +54,14 @@ Tagline (for chat/docs/intro copy): *"A Skill packages Tasks. Monitors are Tasks
 | Chat system prompt + LLM-generated replies | **NEW** (with legacy aliases) | System prompt teaches both vocabularies so legacy queries still resolve |
 | GitHub issue templates (`codebundle-wanted.yaml`) user-facing copy | **NEW** | "Request a Skill" |
 | Docs (`AGENTS.md`, `ARCHITECTURE.md`, `MCP_WORKFLOW.md`, `sources.yaml`, indexed glossaries) | **NEW** (with parenthetical legacy term on first mention) | Feeds chat indexing |
-| OpenAPI summaries/descriptions | **NEW** (with parenthetical legacy term) | Paths and schemas unchanged |
+| OpenAPI summaries/descriptions | **NEW** (with parenthetical legacy term) | Plugin paths are canonical; legacy `/registry/collections*` and `/catalog/codecollections*` paths documented as deprecated |
 | **MCP tool function names** (`find_codebundle`, `list_codebundles`, `search_codebundles`, `get_codebundle_details`, `request_codebundle`) | **LEGACY** | External AI integrations depend on these identifiers |
-| **API paths** (`/api/v1/codebundles`, `/api/v1/registry/tasks`, `/collections/{slug}/codebundles/{slug}`) | **LEGACY** | Client compatibility |
-| **DB tables/columns** (`codebundles`, `codecollections`, `vector_codebundles`, `tasks`, `slis`, `task_count`, `sli_count`, `task_index`, `sli_path`) | **LEGACY** | Schema stability; requires alembic migration to rename |
+| **Plugin API paths** (`/api/v1/plugins*`, `/api/v1/catalog/plugins*`, `/api/v1/admin/plugins*`) | **CANONICAL** | Legacy `/api/v1/registry/collections*`, `/api/v1/collections*`, `/api/v1/catalog/codecollections*`, `/api/v1/admin/collections*` are kept as aliases and return a `Deprecation: true` header for one release |
+| **Skill/Task API paths** (`/api/v1/codebundles`, `/api/v1/registry/tasks`, `/collections/{slug}/codebundles/{slug}`) | **LEGACY** | Client compatibility |
+| **Plugin DB tables/columns** (`plugins`, `plugin_versions`, `plugin_metrics`, `vector_plugins`, `plugin_id`) | **CANONICAL** | Renamed from `codecollections` / `codecollection_versions` / `codecollection_metrics` / `vector_codecollections` / `codecollection_id` by alembic migration 005 |
+| **Skill/Task DB tables/columns** (`codebundles`, `vector_codebundles`, `tasks`, `slis`, `task_count`, `sli_count`, `task_index`, `sli_path`) | **LEGACY** | Schema stability; not renamed in this pass |
 | **JSON `type` enum values** (`"TaskSet"`, `"SLI"`, `"CodeBundle"`) | **LEGACY** | Frontend `TYPE_LABELS` maps these to display names at render time |
-| Python class names, TypeScript interface names, route paths | **LEGACY** | Internal-only |
+| TypeScript interface names, legacy route paths | **LEGACY** | Internal-only |
 
 ### Other unchanged terms
 
@@ -167,6 +169,13 @@ docker-compose restart backend
 - DB: either `DATABASE_URL` or individual `DB_HOST/PORT/USER/PASSWORD/NAME`
 - Redis: either `REDIS_URL` or Sentinel (`REDIS_SENTINEL_HOSTS/MASTER`)
 - AI: `AI_SERVICE_PROVIDER=azure-openai` + `AZURE_OPENAI_*` env vars
+- Plugin sources: repo-root `plugins.yaml` (baked to `/app/plugins.yaml`,
+  override with `PLUGIN_SOURCES_FILE`), loaded by
+  `app/core/plugin_sources.py`. `plugin_sources:` lists one entry per git
+  repo; `discover: auto` walks `plugins/*/plugin.yaml`, and `overrides:`
+  (keyed by plugin slug) adjusts a single plugin (visibility, name,
+  description, image, pinned ref). The legacy `codecollections.yaml`
+  `codecollections:` key is still read for one release.
 
 ---
 

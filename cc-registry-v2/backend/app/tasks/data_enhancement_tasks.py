@@ -7,7 +7,7 @@ from datetime import datetime
 from celery import Celery
 
 from app.core.database import SessionLocal
-from app.models import CodeCollection, Codebundle
+from app.models import Plugin, Codebundle
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)

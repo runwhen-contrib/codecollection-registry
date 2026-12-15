@@ -290,7 +290,7 @@ documentation:
       url: https://docs.runwhen.com/public/runwhen-authors/contributing
       description: |
         To contribute a Skill:
-        1. Fork the appropriate codecollection repository
+        1. Fork the appropriate plugin repository
         2. Create your Skill following the development guide
         3. Submit a pull request
         4. The community will review and merge

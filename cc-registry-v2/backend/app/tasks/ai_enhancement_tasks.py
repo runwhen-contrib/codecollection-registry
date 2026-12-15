@@ -36,7 +36,7 @@ def enhance_codebundle_task(self, codebundle_id: int):
         
         # Get the codebundle with codecollection relationship loaded
         codebundle = db.query(Codebundle).options(
-            joinedload(Codebundle.codecollection)
+            joinedload(Codebundle.plugin)
         ).filter(Codebundle.id == codebundle_id).first()
         if not codebundle:
             raise ValueError(f"CodeBundle with id {codebundle_id} not found")
@@ -143,7 +143,7 @@ def enhance_multiple_codebundles_task(self, codebundle_ids: List[int]):
             try:
                 # Get the codebundle with codecollection relationship loaded
                 codebundle = db.query(Codebundle).options(
-                    joinedload(Codebundle.codecollection)
+                    joinedload(Codebundle.plugin)
                 ).filter(Codebundle.id == codebundle_id).first()
                 if not codebundle:
                     failed += 1
@@ -275,10 +275,10 @@ def enhance_collection_codebundles_task(self, collection_slug: str):
         db = next(get_db())
         
         # Get all codebundles in the collection with codecollection relationship loaded
-        codebundles = db.query(Codebundle).join(Codebundle.codecollection).options(
-            joinedload(Codebundle.codecollection)
+        codebundles = db.query(Codebundle).join(Codebundle.plugin).options(
+            joinedload(Codebundle.plugin)
         ).filter(
-            Codebundle.codecollection.has(slug=collection_slug),
+            Codebundle.plugin.has(slug=collection_slug),
             Codebundle.is_active == True
         ).all()
         
@@ -406,7 +406,7 @@ def enhance_pending_codebundles_task(self, limit: Optional[int] = None):
         
         # Get pending codebundles (including NULL values) with codecollection relationship loaded
         query = db.query(Codebundle).options(
-            joinedload(Codebundle.codecollection)
+            joinedload(Codebundle.plugin)
         ).filter(
             (Codebundle.enhancement_status == "pending") | (Codebundle.enhancement_status.is_(None)),
             Codebundle.is_active == True

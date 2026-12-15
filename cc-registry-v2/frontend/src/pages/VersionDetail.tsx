@@ -28,7 +28,7 @@ import {
   Edit as EditIcon,
   Remove as RemoveIcon,
 } from '@mui/icons-material';
-import { apiService, CodeCollectionVersion, VersionCodebundle } from '../services/api';
+import { apiService, PluginVersion, VersionSkill } from '../services/api';
 
 const VersionDetail: React.FC = () => {
   const { collectionSlug, versionName } = useParams<{
@@ -36,8 +36,8 @@ const VersionDetail: React.FC = () => {
     versionName: string;
   }>();
   
-  const [version, setVersion] = useState<CodeCollectionVersion | null>(null);
-  const [codebundles, setCodebundles] = useState<VersionCodebundle[]>([]);
+  const [version, setVersion] = useState<PluginVersion | null>(null);
+  const [codebundles, setCodebundles] = useState<VersionSkill[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +53,7 @@ const VersionDetail: React.FC = () => {
         setVersion(versionData);
         
         // Get codebundles for this version
-        const codebundlesData = await apiService.getVersionCodebundles(collectionSlug, versionName);
+        const codebundlesData = await apiService.getVersionSkills(collectionSlug, versionName);
         setCodebundles(codebundlesData.codebundles);
         
       } catch (err) {
@@ -94,21 +94,21 @@ const VersionDetail: React.FC = () => {
     }
   };
 
-  const getChangeIcon = (codebundle: VersionCodebundle) => {
+  const getChangeIcon = (codebundle: VersionSkill) => {
     if (codebundle.added_in_version) return <AddIcon color="success" />;
     if (codebundle.modified_in_version) return <EditIcon color="warning" />;
     if (codebundle.removed_in_version) return <RemoveIcon color="error" />;
     return null;
   };
 
-  const getChangeLabel = (codebundle: VersionCodebundle) => {
+  const getChangeLabel = (codebundle: VersionSkill) => {
     if (codebundle.added_in_version) return 'Added';
     if (codebundle.modified_in_version) return 'Modified';
     if (codebundle.removed_in_version) return 'Removed';
     return null;
   };
 
-  const getChangeColor = (codebundle: VersionCodebundle): "success" | "warning" | "error" | undefined => {
+  const getChangeColor = (codebundle: VersionSkill): "success" | "warning" | "error" | undefined => {
     if (codebundle.added_in_version) return 'success';
     if (codebundle.modified_in_version) return 'warning';
     if (codebundle.removed_in_version) return 'error';
@@ -126,7 +126,7 @@ const VersionDetail: React.FC = () => {
           to={`/plugins/${collectionSlug}`} 
           style={{ textDecoration: 'none', color: 'inherit' }}
         >
-          {version.codecollection?.name}
+          {version.plugin?.name ?? version.codecollection?.name}
         </Link>
         <Typography color="text.primary">
           Version {version.version_name}

@@ -19,8 +19,9 @@ github_token = os.getenv('GITHUB_TOKEN')
 headers = {}
 
 
-# YAML file path
-yaml_file_path = 'codecollections.yaml'
+# YAML file path (Plugin sources). The legacy `codecollections.yaml` name is
+# no longer read; `plugin_sources:` is the current schema.
+yaml_file_path = 'plugins.yaml'
 
 # Directory where to clone the repositories
 clone_dir = './cloned_repos'
@@ -34,8 +35,17 @@ all_support_tags = []
 support_tags_to_remove = []
 
 # Global Plugin Stats
-## collection['slug'] is used as the unique key
+## plugin['slug'] is used as the unique key
 all_plugin_stats={}
+
+
+def _plugin_entries(data):
+    """Return the flat list of Plugin entries from the sources YAML.
+
+    Prefers the canonical `plugins` key; the legacy `codecollections` key is
+    still read for one release and is removed in a later release.
+    """
+    return data.get('plugins', data.get('codecollections', []))
 
 
 
@@ -130,7 +140,7 @@ def generate_plugin_list(data):
     plugin_list_jinja_env = jinja2.Environment(loader=jinja2.FileSystemLoader("."))
     plugin_list_jinja_template = plugin_list_jinja_env.get_template(plugin_list_template_file_name)
     plugin_list_content = plugin_list_jinja_template.render(
-        data={"plugins": data.get('codecollections', [])},
+        data={"plugins": _plugin_entries(data)},
         all_plugin_stats=all_plugin_stats
     )
     with open(f'{mkdocs_root}/{docs_dir}/all_plugins.md', 'w') as md_file:
@@ -139,7 +149,7 @@ def generate_plugin_list(data):
     plugin_index_markdown_content = ""
     plugin_index_jinja_env = jinja2.Environment(loader=jinja2.FileSystemLoader("."))
     plugin_index_jinja_template = plugin_index_jinja_env.get_template(plugin_index_template_file_name)
-    for plugin in data['codecollections']:
+    for plugin in _plugin_entries(data):
         plugin_index_file_path=f'{mkdocs_root}/{docs_dir}/Plugins/{plugin["slug"]}/index.md'
         # Ensure the directory exists before writing
         os.makedirs(os.path.dirname(plugin_index_file_path), exist_ok=True)
@@ -149,8 +159,8 @@ def generate_plugin_list(data):
         )
         with open(plugin_index_file_path, 'w') as md_file:
             md_file.write(plugin_index_content)
-    # for collection in data.get('codecollections', []):
-    #     markdown_content += jinja_template.render(**collection)
+    # for plugin in _plugin_entries(data):
+    #     markdown_content += jinja_template.render(**plugin)
     # return plugin_list_content
 
 def clean_path(path):
@@ -356,7 +366,7 @@ def generate_plugin_content(collection, clone_path, plugin_dir):
             md_file.write('\n'.join(index_lines))
 
         entries.append({
-            "codecollection": plugin_slug,
+            "plugin": plugin_slug,
             "codebundle": skill,
             "display_name": display_name,
             "doc": description,
@@ -392,8 +402,8 @@ def generate_skill_task_content(collection, clone_path):
     """
     Generates a structured dataset for Skills, ensuring Tasks and Monitors appear together and generating index.md.
     """
-    codecollection = collection["git_url"].split('/')[-1].replace('.git', '')
-    runbook_files = find_files(f"{clone_path}/{codecollection}/codebundles", 'runbook.robot')
+    plugin_dir_name = collection["git_url"].split('/')[-1].replace('.git', '')
+    runbook_files = find_files(f"{clone_path}/{plugin_dir_name}/codebundles", 'runbook.robot')
 
     skill_task_data = {}
 
@@ -411,7 +421,7 @@ def generate_skill_task_content(collection, clone_path):
         
         if codebundle not in skill_task_data:
             skill_task_data[codebundle] = {
-                "codecollection": codecollection,
+                "plugin": plugin_dir_name,
                 "codebundle": codebundle,
                 "display_name": display_name,
                 "doc": parsed_runbook.get("doc", ""),  # Store runbook description
@@ -420,7 +430,7 @@ def generate_skill_task_content(collection, clone_path):
                 "categories": [],
                 "task_page": None,
                 "sli_page": None,
-                "page_url": f"../Plugins/{codecollection}/{codebundle}"
+                "page_url": f"../Plugins/{plugin_dir_name}/{codebundle}"
             }
 
         task_names = [task["name"] for task in parsed_runbook.get("tasks", [])]
@@ -430,7 +440,7 @@ def generate_skill_task_content(collection, clone_path):
 
     # Generate index.md for each Skill
     for codebundle, data in skill_task_data.items():
-        dir_path = f'{mkdocs_root}/{docs_dir}/Plugins/{codecollection}/{codebundle}'
+        dir_path = f'{mkdocs_root}/{docs_dir}/Plugins/{plugin_dir_name}/{codebundle}'
         os.makedirs(dir_path, exist_ok=True)
         index_path = os.path.join(dir_path, "index.md")
 
@@ -452,18 +462,18 @@ def generate_skill_content(collection, clone_path):
     """
     Generate Markdown content based on the provided codebundle data and a Jinja2 template file.
     """
-    codecollection=collection["git_url"].split('/')[-1].replace('.git', '')
-    codecollection_path = f'{mkdocs_root}/{docs_dir}/Plugins/{codecollection}/'
-    clean_path(codecollection_path)
+    plugin_dir_name=collection["git_url"].split('/')[-1].replace('.git', '')
+    plugin_path = f'{mkdocs_root}/{docs_dir}/Plugins/{plugin_dir_name}/'
+    clean_path(plugin_path)
 
     # Update the dictionary with the new or incremented count
-    codebundle_count = count_directories_at_depth_one(f"{clone_path}/{codecollection}/codebundles")
+    codebundle_count = count_directories_at_depth_one(f"{clone_path}/{plugin_dir_name}/codebundles")
     all_plugin_stats[f"{collection['slug']}"]['total_skills'] += codebundle_count
 
     runbook_template_file_name=f"./{mkdocs_root}/templates/skill-tasks-template.j2"
     runbook_jinja_env = jinja2.Environment(loader=jinja2.FileSystemLoader("."))
     runbook_jinja_template = runbook_jinja_env.get_template(runbook_template_file_name)
-    runbook_files=find_files(f"{clone_path}/{codecollection}/codebundles", 'runbook.robot')
+    runbook_files=find_files(f"{clone_path}/{plugin_dir_name}/codebundles", 'runbook.robot')
     for runbook in runbook_files: 
         codebundle=runbook.split('/')[5]
 
@@ -473,20 +483,20 @@ def generate_skill_content(collection, clone_path):
         raises_issues = "false"
 
         # Find any genrules
-        gen_rules=find_files(f"{clone_path}/{codecollection}/codebundles/{codebundle}/.runwhen/generation-rules", '*.yaml')
+        gen_rules=find_files(f"{clone_path}/{plugin_dir_name}/codebundles/{codebundle}/.runwhen/generation-rules", '*.yaml')
         if gen_rules != []: 
             has_genrules = "true"
 
         # Generate the directory path
-        meta_path=f'{clone_path}/{codecollection}/codebundles/{codebundle}/meta.yaml'
+        meta_path=f'{clone_path}/{plugin_dir_name}/codebundles/{codebundle}/meta.yaml'
         # print(meta_path)
-        dir_path = f'{mkdocs_root}/docs/Plugins/{codecollection}/{codebundle}'
+        dir_path = f'{mkdocs_root}/docs/Plugins/{plugin_dir_name}/{codebundle}'
         # Ensure the directory exists
         os.makedirs(dir_path, exist_ok=True)
         parsed_runbook = parse_robot_file(runbook)
         runbook_source_url = f'{collection["git_url"]}/blob/main/codebundles/{codebundle}/runbook.robot'
-        codecollection_total_tasks = all_plugin_stats[f"{collection['slug']}"]['total_tasks'] + len(parsed_runbook["tasks"])
-        all_plugin_stats[f"{collection['slug']}"]['total_tasks']=codecollection_total_tasks
+        plugin_total_tasks = all_plugin_stats[f"{collection['slug']}"]['total_tasks'] + len(parsed_runbook["tasks"])
+        all_plugin_stats[f"{collection['slug']}"]['total_tasks']=plugin_total_tasks
         meta = {"commands": []}
         if os.path.exists(meta_path):
             try:
@@ -539,7 +549,7 @@ def generate_skill_content(collection, clone_path):
         with open(file_path, 'w') as md_file:
             md_file.write(runbook_codebundle_content)
 
-def generate_index(all_support_tags_freq, all_plugin_stats, top_latest_files, codecollections_yaml): 
+def generate_index(all_support_tags_freq, all_plugin_stats, top_latest_files, plugins_yaml): 
     index_path = f'{mkdocs_root}/{docs_dir}/index.md'
     home_path = f'{mkdocs_root}/{docs_dir}/overrides/home.html'
     index_template_file = f"{mkdocs_root}/templates/index-template.j2"
@@ -564,7 +574,7 @@ def generate_index(all_support_tags_freq, all_plugin_stats, top_latest_files, co
     total_tasks = sum(item['total_tasks'] for item in all_plugin_stats.values())
     total_skills = sum(item['total_skills'] for item in all_plugin_stats.values())
     index_output = index_template.render(
-        plugins=codecollections_yaml.get('codecollections', []),
+        plugins=_plugin_entries(plugins_yaml),
         tags_with_icons=tags_with_icons,
         total_skills=total_skills,
         total_tools=total_tasks,
@@ -734,7 +744,7 @@ def main():
     os.makedirs(clone_dir, exist_ok=True)
     os.makedirs(f"{mkdocs_root}/{docs_dir}/Plugins", exist_ok=True)
 
-    for collection in data.get('codecollections', []):
+    for collection in _plugin_entries(data):
         print(f"Cloning {collection['name']}...")
         org= collection["git_url"].split("/")[-2]
         ref = collection.get('git_ref', 'main')
@@ -795,7 +805,7 @@ def main():
         with open(file_path, 'w') as md_file:
             md_file.write(category_content)
 
-    # Determine last 5 updated codebundles across all codecollections
+    # Determine last 5 updated codebundles across all plugins
     # Sort all files by commit date in descending order
     all_files_with_dates.sort(reverse=True, key=lambda x: x['commit_date'])
     top_latest_files = all_files_with_dates[:5]
@@ -804,7 +814,7 @@ def main():
 
     
     # # Generate stats and home page
-    generate_index(all_support_tags_freq, all_plugin_stats, top_latest_files, codecollections_yaml=data)
+    generate_index(all_support_tags_freq, all_plugin_stats, top_latest_files, plugins_yaml=data)
     update_footer()
 
 if __name__ == "__main__":

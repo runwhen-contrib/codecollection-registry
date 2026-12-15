@@ -90,7 +90,7 @@ token: "${workspaceInfo.token}"
 codeCollections:${repositoryConfigs.length > 0 ? repositoryConfigs.map(repo => `
   - repoURL: "${repo.git_url}"
     ref: "${repo.git_ref || 'main'}"
-    name: "${repo.collection_name}"`) : `
+    name: "${repo.plugin_name}"`) : `
   # No plugins selected`}
 `;
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import Codebundle, CodeCollection
+from app.models import Codebundle, Plugin
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ async def simple_query(
         # Find codebundles that match the query
         search_term = f"%{query.question.lower()}%"
         
-        codebundles = db.query(Codebundle).join(CodeCollection).filter(
+        codebundles = db.query(Codebundle).join(Plugin).filter(
             Codebundle.is_active == True
         ).filter(
             # Search in various fields
@@ -49,7 +49,7 @@ async def simple_query(
             relevant_codebundles.append({
                 "name": cb.display_name or cb.name,
                 "description": cb.description or "No description available",
-                "collection": cb.codecollection.name if cb.codecollection else "Unknown",
+                "collection": cb.plugin.name if cb.plugin else "Unknown",
                 "support_tags": cb.support_tags or []
             })
         
@@ -75,7 +75,7 @@ async def simple_query(
             # Suggest adding to registry and provide helpful suggestions
             answer = f"I couldn't find any codebundles matching your question '{query.question}'. \n\n"
             answer += "**Would you like these tasks added to the registry?**\n\n"
-            answer += f"If you need tasks for '{query.question}', we can add them to the CodeCollection registry.\n"
+            answer += f"If you need tasks for '{query.question}', we can add them to the Plugin registry.\n"
             answer += "You can create a GitHub issue to request these tasks.\n\n"
             answer += "**Or try searching for existing tasks:**\n"
             answer += "• 'sli' - for monitoring and measurement tasks\n"

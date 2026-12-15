@@ -18,12 +18,12 @@ import {
   LocalOffer as TagIcon,
 } from '@mui/icons-material';
 import { useParams, Link } from 'react-router-dom';
-import { apiService, CodeCollection, CodeCollectionVersion, CodeBundle } from '../services/api';
+import { apiService, Plugin, PluginVersion, CodeBundle } from '../services/api';
 
 const PluginDetail: React.FC = () => {
   const { collectionSlug } = useParams<{ collectionSlug: string }>();
-  const [collection, setCollection] = useState<CodeCollection | null>(null);
-  const [versions, setVersions] = useState<CodeCollectionVersion[]>([]);
+  const [plugin, setPlugin] = useState<Plugin | null>(null);
+  const [versions, setVersions] = useState<PluginVersion[]>([]);
   const [skills, setSkills] = useState<CodeBundle[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -33,19 +33,19 @@ const PluginDetail: React.FC = () => {
       if (!collectionSlug) return;
       
       try {
-        // Get the specific collection and its versions
-        const [collectionData, versionsData] = await Promise.all([
-          apiService.getCodeCollectionBySlug(collectionSlug),
-          apiService.getCollectionVersions(collectionSlug)
+        // Get the specific plugin and its versions
+        const [pluginData, versionsData] = await Promise.all([
+          apiService.getPluginBySlug(collectionSlug),
+          apiService.getPluginVersions(collectionSlug)
         ]);
         
-        setCollection(collectionData);
+        setPlugin(pluginData);
         setVersions(versionsData);
 
         // Skills belonging to this plugin, shown inline on the page.
         try {
           const skillsData = await apiService.getCodeBundles({
-            collection_id: collectionData.id,
+            plugin_id: pluginData.id,
             limit: 100,
           });
           setSkills(skillsData.codebundles || []);
@@ -54,7 +54,7 @@ const PluginDetail: React.FC = () => {
         }
         
       } catch (err) {
-        setError('Failed to load collection details');
+        setError('Failed to load plugin details');
         console.error('Error fetching data:', err);
       } finally {
         setLoading(false);
@@ -80,7 +80,7 @@ const PluginDetail: React.FC = () => {
     );
   }
 
-  if (!collection) {
+  if (!plugin) {
     return (
       <Container maxWidth="lg" sx={{ mt: 4 }}>
         <Alert severity="warning">Plugin not found</Alert>
@@ -95,7 +95,7 @@ const PluginDetail: React.FC = () => {
         <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
           <Box
             component="img"
-            src={collection.owner_icon || 'https://assets-global.website-files.com/64f9646ad0f39e9ee5c116c4/659f80c7391d64a0ec2a840e_icon_rw-platform.svg'}
+            src={plugin.owner_icon || 'https://assets-global.website-files.com/64f9646ad0f39e9ee5c116c4/659f80c7391d64a0ec2a840e_icon_rw-platform.svg'}
             alt="Icon"
             sx={{
               width: 80,
@@ -110,29 +110,29 @@ const PluginDetail: React.FC = () => {
           />
           <Box sx={{ flexGrow: 1 }}>
             <Typography variant="h4" sx={{ mb: 0.5, fontWeight: 600 }}>
-              {collection.name}
+              {plugin.name}
             </Typography>
             <Typography variant="body1" color="text.secondary" sx={{ mb: 1 }}>
-              by <strong>{collection.owner}</strong>
+              by <strong>{plugin.owner}</strong>
             </Typography>
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-              <Chip label={collection.git_ref} size="small" variant="outlined" />
+              <Chip label={plugin.git_ref} size="small" variant="outlined" />
               <Chip 
-                label={collection.is_active ? 'Active' : 'Inactive'} 
+                label={plugin.is_active ? 'Active' : 'Inactive'} 
                 size="small" 
-                color={collection.is_active ? 'success' : 'default'}
+                color={plugin.is_active ? 'success' : 'default'}
               />
-              {collection.statistics && (
+              {plugin.statistics && (
                 <>
                   <Chip 
                     icon={<CodeIcon />}
-                    label={`${collection.statistics.codebundle_count} Skills`} 
+                    label={`${plugin.statistics.codebundle_count} Skills`} 
                     size="small" 
                     variant="outlined"
                   />
                   <Chip 
                     icon={<TaskIcon />}
-                    label={`${collection.statistics.total_tasks} Tasks`} 
+                    label={`${plugin.statistics.total_tasks} Tasks`} 
                     size="small" 
                     variant="outlined"
                   />
@@ -142,7 +142,7 @@ const PluginDetail: React.FC = () => {
           </Box>
           <Button
             component="a"
-            href={collection.git_url}
+            href={plugin.git_url}
             target="_blank"
             rel="noopener noreferrer"
             variant="contained"
@@ -153,7 +153,7 @@ const PluginDetail: React.FC = () => {
         </Box>
 
         <Typography variant="body1" color="text.secondary">
-          {collection.description}
+          {plugin.description}
         </Typography>
 
       </Card>
@@ -179,7 +179,7 @@ const PluginDetail: React.FC = () => {
                 <Card key={skill.id} sx={{ height: '100%', display: 'flex', flexDirection: 'column', '&:hover': { boxShadow: 4 } }}>
                   <CardActionArea
                     component={Link}
-                    to={`/plugins/${collection.slug}/skills/${skill.slug}`}
+                    to={`/plugins/${plugin.slug}/skills/${skill.slug}`}
                     sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
                   >
                     <CardContent sx={{ flexGrow: 1 }}>
@@ -256,14 +256,14 @@ const PluginDetail: React.FC = () => {
                     borderRadius: 1,
                   }}
                 >
-                  {collection.git_url}
+                  {plugin.git_url}
                 </Typography>
               </Box>
               <Box>
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                   Branch/Ref
                 </Typography>
-                <Chip label={collection.git_ref} size="small" sx={{ fontFamily: 'monospace' }} />
+                <Chip label={plugin.git_ref} size="small" sx={{ fontFamily: 'monospace' }} />
               </Box>
             </Box>
           </CardContent>
@@ -282,9 +282,9 @@ const PluginDetail: React.FC = () => {
                   Status
                 </Typography>
                 <Chip 
-                  label={collection.is_active ? 'Active' : 'Inactive'} 
+                  label={plugin.is_active ? 'Active' : 'Inactive'} 
                   size="small" 
-                  color={collection.is_active ? 'success' : 'default'}
+                  color={plugin.is_active ? 'success' : 'default'}
                   sx={{ fontWeight: 600 }}
                 />
               </Box>
@@ -293,8 +293,8 @@ const PluginDetail: React.FC = () => {
                   Last Synced
                 </Typography>
                 <Typography variant="body2">
-                  {collection.last_synced 
-                    ? new Date(collection.last_synced).toLocaleString()
+                  {plugin.last_synced 
+                    ? new Date(plugin.last_synced).toLocaleString()
                     : 'Never'
                   }
                 </Typography>
@@ -304,7 +304,7 @@ const PluginDetail: React.FC = () => {
                   Created
                 </Typography>
                 <Typography variant="body2">
-                  {new Date(collection.created_at).toLocaleString()}
+                  {new Date(plugin.created_at).toLocaleString()}
                 </Typography>
               </Box>
               <Box>
@@ -312,7 +312,7 @@ const PluginDetail: React.FC = () => {
                   Last Updated
                 </Typography>
                 <Typography variant="body2">
-                  {new Date(collection.updated_at).toLocaleString()}
+                  {new Date(plugin.updated_at).toLocaleString()}
                 </Typography>
               </Box>
             </Box>
@@ -339,7 +339,7 @@ const PluginDetail: React.FC = () => {
                     key={version.id}
                     label={version.version_name}
                     component={Link}
-                    to={`/plugins/${collection.slug}/versions/${version.version_name}`}
+                    to={`/plugins/${plugin.slug}/versions/${version.version_name}`}
                     clickable
                     size="medium"
                     variant={version.is_latest ? "filled" : "outlined"}
@@ -428,7 +428,7 @@ const PluginDetail: React.FC = () => {
                     
                     <Button
                       component={Link}
-                      to={`/plugins/${collection.slug}/versions/${version.version_name}`}
+                      to={`/plugins/${plugin.slug}/versions/${version.version_name}`}
                       variant={version.is_latest ? "contained" : "outlined"}
                       size="small"
                     >
@@ -496,7 +496,7 @@ const PluginDetail: React.FC = () => {
         </Typography>
         <Button
           component={Link}
-          to={`/skills?collection=${collection.id}`}
+          to={`/skills?collection=${plugin.id}`}
           variant="contained"
           startIcon={<CodeIcon />}
         >

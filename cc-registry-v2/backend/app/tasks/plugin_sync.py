@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.core.plugin_sources import PluginSource, PluginSourceEntry, resolve_plugin_sources
 from app.tasks.plugin_parser import (
     DEFAULT_GIT_REF,
     parse_plugin_directory,
@@ -21,6 +22,30 @@ from app.tasks.plugin_parser import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def iter_source_plugins(
+    sources: List[PluginSource],
+    tmp_dir: str,
+    cache: Dict[Tuple[str, str], Optional[str]],
+):
+    """Yield ``(source, repo_path, spec)`` for every plugin to sync.
+
+    Each ``(git_url, git_ref)`` is cloned once (``clone_repository_cached``)
+    even when several plugins — or sources — share the same repository.
+    """
+    for source in sources:
+        repo_path = clone_repository_cached(
+            source.git_url, source.git_ref, tmp_dir, cache
+        )
+        if not repo_path:
+            logger.error(
+                f"Failed to clone {source.git_url} (ref={source.git_ref}); "
+                f"skipping source {source.name!r}"
+            )
+            continue
+        for spec in resolve_plugin_sources(Path(repo_path), source):
+            yield source, repo_path, spec
 
 
 def clone_repository_cached(
@@ -61,7 +86,7 @@ def resolve_plugin_dir(
 ) -> Optional[Path]:
     """Locate a V13 plugin directory inside a cloned repository.
 
-    Order: explicit `plugin_path` from `codecollections.yaml`, then
+    Order: explicit `plugin_path` from the resolved plugin spec, then
     `plugins/<collection slug>`, then a repo that *is* the plugin
     (`plugin.yaml` at the root).
     """
@@ -168,7 +193,7 @@ def _apply_skill_to_codebundle(codebundle, parsed: Dict[str, Any]) -> None:
 
 def upsert_skill_codebundle(
     db,
-    collection,
+    plugin,
     parsed: Dict[str, Any],
     git_updated_at: Optional[datetime] = None,
 ) -> str:
@@ -180,7 +205,7 @@ def upsert_skill_codebundle(
 
     existing = db.query(Codebundle).filter(
         Codebundle.slug == parsed["slug"],
-        Codebundle.codecollection_id == collection.id,
+        Codebundle.plugin_id == plugin.id,
     ).first()
 
     if existing:
@@ -190,7 +215,7 @@ def upsert_skill_codebundle(
         return "updated"
 
     codebundle = Codebundle(
-        codecollection_id=collection.id,
+        plugin_id=plugin.id,
         is_active=True,
         git_updated_at=git_updated_at,
     )
@@ -199,12 +224,12 @@ def upsert_skill_codebundle(
     return "created"
 
 
-def deactivate_stale_codebundles(db, collection, active_slugs: List[str]) -> int:
+def deactivate_stale_codebundles(db, plugin, active_slugs: List[str]) -> int:
     """Mark codebundles in `collection` that no longer exist on disk inactive."""
     from app.models import Codebundle
 
     query = db.query(Codebundle).filter(
-        Codebundle.codecollection_id == collection.id,
+        Codebundle.plugin_id == plugin.id,
         Codebundle.is_active == True,  # noqa: E712 - SQLAlchemy comparison
     )
     if active_slugs:
@@ -215,14 +240,14 @@ def deactivate_stale_codebundles(db, collection, active_slugs: List[str]) -> int
         codebundle.is_active = False
     if stale:
         logger.info(
-            f"[{collection.slug}] deactivated {len(stale)} stale codebundle(s)"
+            f"[{plugin.slug}] deactivated {len(stale)} stale codebundle(s)"
         )
     return len(stale)
 
 
 def sync_plugin_collection(
     db,
-    collection,
+    plugin,
     repo_path: str,
     plugin_parsed: Dict[str, Any],
     git_updated_at: Optional[datetime] = None,
@@ -236,9 +261,9 @@ def sync_plugin_collection(
 
     for skill in plugin_parsed.get("skills", []):
         try:
-            outcome = upsert_skill_codebundle(db, collection, skill, git_updated_at)
+            outcome = upsert_skill_codebundle(db, plugin, skill, git_updated_at)
         except Exception as exc:  # noqa: BLE001
-            logger.error(f"[{collection.slug}] failed to upsert skill "
+            logger.error(f"[{plugin.slug}] failed to upsert skill "
                          f"{skill.get('slug')}: {exc}")
             continue
         active_slugs.append(skill["slug"])
@@ -247,5 +272,5 @@ def sync_plugin_collection(
         else:
             updated += 1
 
-    deactivated = deactivate_stale_codebundles(db, collection, active_slugs)
+    deactivated = deactivate_stale_codebundles(db, plugin, active_slugs)
     return created, updated, deactivated

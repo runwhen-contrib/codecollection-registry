@@ -3,7 +3,7 @@ MCP Server Tools Package
 
 Tools are organized by category:
 - codebundle_tools: Finding, listing, searching Skills
-- collection_tools: Finding and listing Plugins  
+- plugin_tools: Finding and listing Plugins
 - library_tools: Help with Robot Framework libraries
 - documentation_tools: Documentation, guides, and FAQs
 - github_issue: Creating GitHub issues for new CodeBundle requests
@@ -30,8 +30,10 @@ from .codebundle_tools import (
     GetCodeBundleDetailsTool
 )
 
-# Collection tools
-from .collection_tools import (
+# Plugin tools (canonical names + deprecated CodeCollection aliases)
+from .plugin_tools import (
+    FindPluginTool,
+    ListPluginsTool,
     FindCodeCollectionTool,
     ListCodeCollectionsTool
 )
@@ -82,7 +84,12 @@ def register_all_tools(registry_client: Any) -> ToolRegistry:
     registry.register(SearchCodeBundlesTool(registry_client))
     registry.register(GetCodeBundleDetailsTool(registry_client))
     
-    # Register Collection tools
+    # Register Plugin tools (canonical names)
+    registry.register(FindPluginTool(registry_client))
+    registry.register(ListPluginsTool(registry_client))
+
+    # Register deprecated CodeCollection tool aliases. Removed in a later
+    # release; external MCP clients still call the old names.
     registry.register(FindCodeCollectionTool(registry_client))
     registry.register(ListCodeCollectionsTool(registry_client))
     
@@ -105,6 +112,7 @@ __all__ = [
     'BaseTool', 'ToolDefinition', 'ToolParameter', 'ToolRegistry', 'get_tool_registry',
     'register_all_tools',
     'FindCodeBundleTool', 'ListCodeBundlesTool', 'SearchCodeBundlesTool', 'GetCodeBundleDetailsTool',
+    'FindPluginTool', 'ListPluginsTool',
     'FindCodeCollectionTool', 'ListCodeCollectionsTool',
     'KeywordUsageHelpTool', 'FindLibraryInfoTool',
     'FindDocumentationTool', 'GetDevelopmentRequirementsTool', 'DocumentationManager', 'get_doc_manager',

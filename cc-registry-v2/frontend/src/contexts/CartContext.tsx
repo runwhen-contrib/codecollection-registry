@@ -7,8 +7,8 @@ export interface CartItem {
 }
 
 export interface RepositoryConfig {
-  collection_name: string;
-  collection_slug: string;
+  plugin_name: string;
+  plugin_slug: string;
   git_url: string;
   git_ref?: string;
   codebundles: CartItem[];
@@ -86,17 +86,17 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
     const configMap = new Map<string, RepositoryConfig>();
 
     items.forEach(item => {
-      const collection = item.codebundle.codecollection;
-      if (!collection) return;
+      const plugin = item.codebundle.plugin ?? item.codebundle.codecollection;
+      if (!plugin) return;
 
-      const key = `${collection.slug}`;
+      const key = `${plugin.slug}`;
       
       if (!configMap.has(key)) {
         configMap.set(key, {
-          collection_name: collection.name,
-          collection_slug: collection.slug,
-          git_url: collection.git_url,
-          git_ref: collection.git_ref || 'main',
+          plugin_name: plugin.name,
+          plugin_slug: plugin.slug,
+          git_url: plugin.git_url,
+          git_ref: plugin.git_ref || 'main',
           codebundles: []
         });
       }
@@ -105,7 +105,7 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
     });
 
     return Array.from(configMap.values()).sort((a, b) => 
-      a.collection_name.localeCompare(b.collection_name)
+      a.plugin_name.localeCompare(b.plugin_name)
     );
   };
 

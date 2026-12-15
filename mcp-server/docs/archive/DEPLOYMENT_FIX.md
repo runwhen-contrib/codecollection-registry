@@ -158,7 +158,7 @@ Make sure your Kubernetes deployment has:
    kubectl get secret -n registry-test azure-openai-credentials
    ```
 
-2. **CodeCollections Config**
+2. **Plugins Config**
    ```bash
    kubectl get configmap -n registry-test codecollections-config
    ```

@@ -1,5 +1,5 @@
 """
-Chat Router for CodeCollection Query System
+Chat Router for Plugin Query System
 Provides AI-powered question answering about codecollection tasks and libraries
 """
 import logging

@@ -42,10 +42,10 @@ const PLUGIN_COLORS: Record<string, string> = {
 /** Alternates used when a plugin has no explicit colour, so unknowns rarely collide. */
 const PLUGIN_FALLBACK_COLORS = ['#2F80ED', '#8250DF', '#0F766E'];
 
-/** Short plugin (collection) label: "RunWhen Kubernetes Plugin" -> "Kubernetes". */
+/** Short plugin label: "RunWhen Kubernetes Plugin" -> "Kubernetes". */
 const pluginLabel = (task: Task): string =>
-  (task.collection_name || '').replace(/^RunWhen\s+/i, '').replace(/\s*Plugin$/i, '').trim() ||
-  task.collection_slug;
+  ((task.plugin_name ?? task.collection_name) || '').replace(/^RunWhen\s+/i, '').replace(/\s*Plugin$/i, '').trim() ||
+  (task.plugin_slug ?? task.collection_slug ?? '');
 
 const pluginColor = (label?: string | null): string => {
   if (label && PLUGIN_COLORS[label]) return PLUGIN_COLORS[label];
@@ -117,7 +117,7 @@ const AllTasks: React.FC = () => {
   );
   const [supportTagSearch, setSupportTagSearch] = useState('');
   const [supportTagSearchInput, setSupportTagSearchInput] = useState('');
-  const [selectedCollection, setSelectedCollection] = useState('');
+  const [selectedPlugin, setSelectedPlugin] = useState('');
   const [taskSearch, setTaskSearch] = useState('');
   
   const [page, setPage] = useState(1);
@@ -138,7 +138,7 @@ const AllTasks: React.FC = () => {
   const fetchTasks = async (
     search?: string,
     supportTags?: string[],
-    collectionSlug?: string,
+    pluginSlug?: string,
     pageNum: number = 1
   ) => {
     try {
@@ -149,7 +149,7 @@ const AllTasks: React.FC = () => {
       const response: TasksResponse = await apiService.getAllTasks({
         search: search || undefined,
         support_tags: supportTags && supportTags.length > 0 ? supportTags : undefined,
-        collection_slug: collectionSlug || undefined,
+        plugin_slug: pluginSlug || undefined,
         limit: tasksPerPage,
         offset
       });
@@ -173,8 +173,8 @@ const AllTasks: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-    fetchTasks('', selectedSupportTags, selectedCollection, 1);
-  }, [selectedSupportTags, selectedCollection]);
+    fetchTasks('', selectedSupportTags, selectedPlugin, 1);
+  }, [selectedSupportTags, selectedPlugin]);
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -188,7 +188,7 @@ const AllTasks: React.FC = () => {
       const newTags = [...selectedSupportTags, tag];
       setSelectedSupportTags(newTags);
       setPage(1);
-      fetchTasks('', newTags, selectedCollection, 1);
+      fetchTasks('', newTags, selectedPlugin, 1);
     }
   };
 
@@ -196,20 +196,20 @@ const AllTasks: React.FC = () => {
     const newTags = selectedSupportTags.filter(t => t !== tag);
     setSelectedSupportTags(newTags);
     setPage(1);
-    fetchTasks('', newTags, selectedCollection, 1);
+    fetchTasks('', newTags, selectedPlugin, 1);
   };
 
-  const handleCollectionChange = (collection: string) => {
-    setSelectedCollection(collection);
+  const handlePluginChange = (plugin: string) => {
+    setSelectedPlugin(plugin);
     setPage(1);
-    fetchTasks('', selectedSupportTags, collection, 1);
+    fetchTasks('', selectedSupportTags, plugin, 1);
   };
 
   const clearFilters = () => {
     setSelectedSupportTags([]);
     setSupportTagSearch('');
     setSupportTagSearchInput('');
-    setSelectedCollection('');
+    setSelectedPlugin('');
     setTaskSearch('');
     setPage(1);
     fetchTasks('', [], '', 1);
@@ -217,11 +217,11 @@ const AllTasks: React.FC = () => {
 
   const handlePageChange = (event: React.ChangeEvent<unknown>, value: number) => {
     setPage(value);
-    fetchTasks('', selectedSupportTags, selectedCollection, value);
+    fetchTasks('', selectedSupportTags, selectedPlugin, value);
   };
 
-  const uniqueCollections = Array.from(
-    new Set(tasks.map(task => task.collection_slug))
+  const uniquePlugins = Array.from(
+    new Set(tasks.map(task => task.plugin_slug ?? task.collection_slug))
   ).sort();
 
   const filteredSupportTags = supportTags.filter(tag =>
@@ -240,7 +240,7 @@ const AllTasks: React.FC = () => {
   });
 
   const skillCount = new Set(
-    filteredTasks.map(task => `${task.collection_slug}/${task.codebundle_slug}`)
+    filteredTasks.map(task => `${task.plugin_slug ?? task.collection_slug}/${task.codebundle_slug}`)
   ).size;
 
   // Sorted flat task list for the dense list
@@ -402,9 +402,9 @@ const AllTasks: React.FC = () => {
 
               <Box sx={{ mt: 1 }}>
                 <FormControl fullWidth size="small" sx={{ mb: 1 }}>
-                  <Select value={selectedCollection} onChange={(e) => handleCollectionChange(e.target.value)} displayEmpty sx={{ fontSize: '0.8125rem' }}>
+                  <Select value={selectedPlugin} onChange={(e) => handlePluginChange(e.target.value)} displayEmpty sx={{ fontSize: '0.8125rem' }}>
                     <MenuItem value="">All Plugins</MenuItem>
-                    {uniqueCollections.map((collection) => (<MenuItem key={collection} value={collection}>{collection}</MenuItem>))}
+                    {uniquePlugins.map((plugin) => (<MenuItem key={plugin} value={plugin}>{plugin}</MenuItem>))}
                   </Select>
                 </FormControl>
                 <Button variant="outlined" onClick={clearFilters} fullWidth size="small" sx={{ py: 0.5, fontSize: '0.75rem' }}>Clear Filters</Button>
@@ -461,11 +461,11 @@ const AllTasks: React.FC = () => {
                       role="link"
                       tabIndex={0}
                       aria-label={`${task.title || task.name} — ${task.codebundle_name}`}
-                      onClick={() => navigate(`/plugins/${task.collection_slug}/skills/${task.codebundle_slug}`)}
+                      onClick={() => navigate(`/plugins/${task.plugin_slug ?? task.collection_slug}/skills/${task.codebundle_slug}`)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
                           e.preventDefault();
-                          navigate(`/plugins/${task.collection_slug}/skills/${task.codebundle_slug}`);
+                          navigate(`/plugins/${task.plugin_slug ?? task.collection_slug}/skills/${task.codebundle_slug}`);
                         }
                       }}
                       title={task.support_tags.length > 0 ? task.support_tags.join('  ·  ') : undefined}

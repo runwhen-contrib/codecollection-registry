@@ -23,9 +23,13 @@ class DataLoader:
         """Load codebundles data"""
         return self._load_json_file("codebundles.json").get("codebundles", [])
     
-    def load_codecollections(self) -> List[Dict[str, Any]]:
-        """Load codecollections data"""
+    def load_plugins(self) -> List[Dict[str, Any]]:
+        """Load Plugin data (from the legacy `codecollections.json` file)."""
         return self._load_json_file("codecollections.json").get("codecollections", [])
+
+    def load_codecollections(self) -> List[Dict[str, Any]]:
+        """Deprecated alias for `load_plugins`. Removed in a later release."""
+        return self.load_plugins()
     
     def load_libraries(self) -> List[Dict[str, Any]]:
         """Load libraries data"""
@@ -62,9 +66,9 @@ class DataLoader:
         
         return None
     
-    def get_codecollection_by_slug(self, slug: str) -> Dict[str, Any] | None:
-        """Find a codecollection by slug"""
-        collections = self.load_codecollections()
+    def get_plugin_by_slug(self, slug: str) -> Dict[str, Any] | None:
+        """Find a plugin by slug"""
+        collections = self.load_plugins()
         
         for cc in collections:
             if cc.get("slug") == slug:

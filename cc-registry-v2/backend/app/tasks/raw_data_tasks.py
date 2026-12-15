@@ -12,7 +12,7 @@ from datetime import datetime
 from celery import Celery
 
 from app.core.database import SessionLocal
-from app.models import CodeCollection, Codebundle, RawYamlData, RawRepositoryData
+from app.models import Plugin, Codebundle, RawYamlData, RawRepositoryData
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ def store_yaml_data_task(self, yaml_data: Dict[str, Any] = None):
         db = SessionLocal()
         try:
             # Store raw YAML data in database
-            raw_yaml = db.query(RawYamlData).filter(RawYamlData.source == "codecollections.yaml").first()
+            raw_yaml = db.query(RawYamlData).filter(RawYamlData.source.in_(["plugins.yaml", "codecollections.yaml"])).first()
             if raw_yaml:
                 # Update existing
                 raw_yaml.content = yaml.dump(yaml_data)
@@ -55,7 +55,7 @@ def store_yaml_data_task(self, yaml_data: Dict[str, Any] = None):
             else:
                 # Create new
                 raw_yaml = RawYamlData(
-                    source="codecollections.yaml",
+                    source="plugins.yaml",
                     content=yaml.dump(yaml_data),
                     parsed_data=json.dumps(yaml_data),
                     is_processed=False
@@ -90,85 +90,85 @@ def clone_repositories_task(self, collection_slugs: List[str] = None):
         # Load YAML data from database
         db = SessionLocal()
         try:
-            raw_yaml = db.query(RawYamlData).filter(RawYamlData.source == "codecollections.yaml").first()
+            raw_yaml = db.query(RawYamlData).filter(RawYamlData.source.in_(["plugins.yaml", "codecollections.yaml"])).first()
             if not raw_yaml:
                 raise ValueError("No YAML data found in database")
             
             yaml_data = json.loads(raw_yaml.parsed_data)
             
-            collections_processed = 0
+            plugins_processed = 0
             temp_dir = tempfile.mkdtemp(prefix="registry_clone_")
             
             try:
                 # Process each collection
-                for collection_data in yaml_data.get('codecollections', []):
+                for plugin_data in yaml_data.get('codecollections', []):
                     # Filter by slugs if provided
-                    if collection_slugs and collection_data['slug'] not in collection_slugs:
+                    if collection_slugs and plugin_data['slug'] not in collection_slugs:
                         continue
                     
-                    logger.info(f"Processing collection: {collection_data['name']}")
+                    logger.info(f"Processing collection: {plugin_data['name']}")
                     
                     # Clone repository
-                    repo_url = collection_data.get('git_url')
+                    repo_url = plugin_data.get('git_url')
                     if not repo_url:
-                        logger.warning(f"No git_url found for {collection_data['name']}")
+                        logger.warning(f"No git_url found for {plugin_data['name']}")
                         continue
                     
-                    repo_path = os.path.join(temp_dir, collection_data['slug'])
+                    repo_path = os.path.join(temp_dir, plugin_data['slug'])
                     try:
                         # Clone the repository at the collection's tracked ref
                         import git
                         git.Repo.clone_from(
                             repo_url,
                             repo_path,
-                            branch=collection_data.get('git_ref', 'main'),
+                            branch=plugin_data.get('git_ref', 'main'),
                             depth=1,
                         )
-                        logger.info(f"Cloned {collection_data['name']} to {repo_path}")
+                        logger.info(f"Cloned {plugin_data['name']} to {repo_path}")
                         
                         # Store collection metadata in database
-                        collection = db.query(CodeCollection).filter(
-                            CodeCollection.slug == collection_data['slug']
+                        plugin = db.query(Plugin).filter(
+                            Plugin.slug == plugin_data['slug']
                         ).first()
                         
-                        if not collection:
-                            collection = CodeCollection(
-                                name=collection_data['name'],
-                                slug=collection_data['slug'],
-                                git_url=collection_data['git_url'],
-                                description=collection_data.get('description', ''),
-                                owner=collection_data.get('owner', ''),
-                                owner_email=collection_data.get('owner_email', ''),
-                                owner_icon=collection_data.get('owner_icon', ''),
-                                git_ref=collection_data.get('git_ref', 'main'),
+                        if not plugin:
+                            plugin = Plugin(
+                                name=plugin_data['name'],
+                                slug=plugin_data['slug'],
+                                git_url=plugin_data['git_url'],
+                                description=plugin_data.get('description', ''),
+                                owner=plugin_data.get('owner', ''),
+                                owner_email=plugin_data.get('owner_email', ''),
+                                owner_icon=plugin_data.get('owner_icon', ''),
+                                git_ref=plugin_data.get('git_ref', 'main'),
                                 is_active=True
                             )
-                            db.add(collection)
+                            db.add(plugin)
                         else:
                             # Update existing collection
-                            collection.name = collection_data['name']
-                            collection.git_url = collection_data['git_url']
-                            collection.description = collection_data.get('description', '')
-                            collection.owner = collection_data.get('owner', '')
-                            collection.owner_email = collection_data.get('owner_email', '')
-                            collection.owner_icon = collection_data.get('owner_icon', '')
-                            collection.git_ref = collection_data.get('git_ref', 'main')
-                            collection.last_synced = datetime.utcnow()
+                            plugin.name = plugin_data['name']
+                            plugin.git_url = plugin_data['git_url']
+                            plugin.description = plugin_data.get('description', '')
+                            plugin.owner = plugin_data.get('owner', '')
+                            plugin.owner_email = plugin_data.get('owner_email', '')
+                            plugin.owner_icon = plugin_data.get('owner_icon', '')
+                            plugin.git_ref = plugin_data.get('git_ref', 'main')
+                            plugin.last_synced = datetime.utcnow()
                         
                         # Store raw repository files in database
-                        plugin_path = collection_data.get('plugin_path')
-                        if not plugin_path and os.path.isdir(os.path.join(repo_path, 'plugins', collection_data['slug'])):
-                            plugin_path = f"plugins/{collection_data['slug']}"
+                        plugin_path = plugin_data.get('plugin_path')
+                        if not plugin_path and os.path.isdir(os.path.join(repo_path, 'plugins', plugin_data['slug'])):
+                            plugin_path = f"plugins/{plugin_data['slug']}"
                         files_stored = _store_repository_files(
-                            db, collection_data['slug'], repo_path, plugin_path
+                            db, plugin_data['slug'], repo_path, plugin_path
                         )
                         
                         db.commit()
-                        collections_processed += 1
-                        logger.info(f"Stored collection and {files_stored} files: {collection_data['name']}")
+                        plugins_processed += 1
+                        logger.info(f"Stored collection and {files_stored} files: {plugin_data['name']}")
                         
                     except Exception as e:
-                        logger.error(f"Failed to process collection {collection_data['name']}: {e}")
+                        logger.error(f"Failed to process collection {plugin_data['name']}: {e}")
                         continue
             
             finally:
@@ -176,11 +176,11 @@ def clone_repositories_task(self, collection_slugs: List[str] = None):
                 if os.path.exists(temp_dir):
                     shutil.rmtree(temp_dir)
             
-            logger.info(f"Repository cloning task {self.request.id} completed: {collections_processed} collections processed")
+            logger.info(f"Repository cloning task {self.request.id} completed: {plugins_processed} collections processed")
             return {
                 'status': 'success',
-                'collections_processed': collections_processed,
-                'message': f'Successfully processed {collections_processed} collections'
+                'collections_processed': plugins_processed,
+                'message': f'Successfully processed {plugins_processed} collections'
             }
             
         finally:
@@ -273,20 +273,20 @@ def parse_stored_data_task(self):
             plugin_skills_created = 0
             plugin_skills_updated = 0
             for collection_slug, files in plugin_files_by_collection.items():
-                collection = db.query(CodeCollection).filter(
-                    CodeCollection.slug == collection_slug
+                plugin = db.query(Plugin).filter(
+                    Plugin.slug == collection_slug
                 ).first()
-                if not collection:
+                if not plugin:
                     logger.warning(f"Collection not found for plugin files: {collection_slug}")
                     continue
                 parsed_plugin = parse_collection_plugin_from_files(
                     collection_slug,
                     files,
-                    git_url=collection.git_url,
-                    git_ref=collection.git_ref,
+                    git_url=plugin.git_url,
+                    git_ref=plugin.git_ref,
                 )
                 if parsed_plugin and parsed_plugin.get("skills"):
-                    created, updated, _ = sync_plugin_collection(db, collection, "", parsed_plugin)
+                    created, updated, _ = sync_plugin_collection(db, plugin, "", parsed_plugin)
                     plugin_skills_created += created
                     plugin_skills_updated += updated
                 for raw_file in plugin_rows_by_collection.get(collection_slug, []):
@@ -310,11 +310,11 @@ def parse_stored_data_task(self):
                     
                     for codebundle_data in codebundles:
                         # Get the collection ID from slug
-                        collection = db.query(CodeCollection).filter(
-                            CodeCollection.slug == raw_file.collection_slug
+                        plugin = db.query(Plugin).filter(
+                            Plugin.slug == raw_file.collection_slug
                         ).first()
                         
-                        if not collection:
+                        if not plugin:
                             logger.warning(f"Collection not found for slug: {raw_file.collection_slug}")
                             continue
                         
@@ -325,7 +325,7 @@ def parse_stored_data_task(self):
                         # Create or update codebundle (using slug + collection_id for consistency)
                         codebundle = db.query(Codebundle).filter(
                             Codebundle.slug == codebundle_data['slug'],
-                            Codebundle.codecollection_id == collection.id
+                            Codebundle.plugin_id == plugin.id
                         ).first()
                         
                         if not codebundle:
@@ -343,7 +343,7 @@ def parse_stored_data_task(self):
                                 task_count=0 if is_sli_file else len(parsed_tasks),
                                 sli_count=len(parsed_tasks) if is_sli_file else 0,
                                 runbook_path=codebundle_data.get('runbook_path', ''),
-                                codecollection_id=collection.id
+                                plugin_id=plugin.id
                             )
                             db.add(codebundle)
                             codebundles_created += 1

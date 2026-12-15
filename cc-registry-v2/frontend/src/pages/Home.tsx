@@ -35,6 +35,8 @@ import { apiService } from '../services/api';
 import TaskGrowthChart from '../components/TaskGrowthChart';
 
 interface RegistryStats {
+  plugins?: number;
+  /** @deprecated Legacy alias for `plugins`. Removed in a later release. */
   collections: number;
   codebundles: number;
   tasks: number;
@@ -47,6 +49,9 @@ interface RecentCodebundle {
   slug: string;
   display_name: string;
   description: string;
+  plugin_name?: string;
+  plugin_slug?: string;
+  /** @deprecated Legacy aliases for `plugin_name` / `plugin_slug`. Removed in a later release. */
   collection_name: string;
   collection_slug: string;
   platform: string;
@@ -59,6 +64,9 @@ interface RecentTask {
   task_name: string;
   codebundle_name: string;
   codebundle_slug: string;
+  plugin_name?: string;
+  plugin_slug?: string;
+  /** @deprecated Legacy aliases for `plugin_name` / `plugin_slug`. Removed in a later release. */
   collection_name: string;
   collection_slug: string;
   git_updated_at: string | null;
@@ -354,7 +362,7 @@ const Home: React.FC = () => {
           }}>
             {[
               {
-                icon: CollectionIcon, label: 'Plugins', count: stats?.collections || 0, to: '/plugins',
+                icon: CollectionIcon, label: 'Plugins', count: (stats?.plugins ?? stats?.collections) || 0, to: '/plugins',
                 desc: 'Integration & skill packages by platform',
                 tooltip: 'Plugins bundle an integration — resource types, facets, credentials and auth — for any API, CLI, cloud, Kubernetes, database, observability, or SaaS system, together with its diagnostic and remediation Skills.',
               },
@@ -815,7 +823,7 @@ const Home: React.FC = () => {
                 <Box
                   key={`${cb.id}-${codebundleOffset}`}
                   component={Link}
-                  to={`/plugins/${cb.collection_slug}/skills/${cb.slug}`}
+                  to={`/plugins/${cb.plugin_slug ?? cb.collection_slug}/skills/${cb.slug}`}
                   sx={{
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -871,7 +879,7 @@ const Home: React.FC = () => {
                         fontFamily: 'monospace'
                       }}
                     >
-                      {cb.collection_name.replace(/^RunWhen\s+/i, '')}
+                      {(cb.plugin_name ?? cb.collection_name).replace(/^RunWhen\s+/i, '')}
                     </Box>
                   </Box>
                   <Box sx={{ textAlign: 'right' }}>
@@ -944,7 +952,7 @@ const Home: React.FC = () => {
                 <Box
                   key={`${task.codebundle_slug}-${task.task_name}-${taskOffset}`}
                   component={Link}
-                  to={`/plugins/${task.collection_slug}/skills/${task.codebundle_slug}`}
+                  to={`/plugins/${task.plugin_slug ?? task.collection_slug}/skills/${task.codebundle_slug}`}
                   sx={{
                     display: 'flex',
                     justifyContent: 'space-between',

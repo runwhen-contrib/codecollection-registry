@@ -1,12 +1,28 @@
 # Troubleshooting Guide
 
+## Recent Fixes (December 2026)
+
+### CodeCollection layer renamed to Plugin
+**Change:** The CodeCollection layer is now `Plugin` at every level — Python class
+`Plugin`, DB tables `plugins` / `plugin_versions` / `plugin_metrics` /
+`vector_plugins`, FK column `plugin_id`, and canonical API paths under
+`/api/v1/plugins*`, `/api/v1/catalog/plugins*`, `/api/v1/admin/plugins*`.
+**Migration:** alembic `005_rename_codecollections_to_plugins.py` renames the old
+tables/columns/constraints/indexes. It is guarded and idempotent, and safe on a
+fresh database where `create_all()` already built the new schema.
+**Aliases:** the previous paths (`/api/v1/registry/collections*`,
+`/api/v1/collections*`, `/api/v1/catalog/codecollections*`,
+`/api/v1/admin/collections*`, `/api/v1/admin/inventory/collections`) still
+resolve to the same handlers and return a `Deprecation: true` header for one
+release. The `codebundles` / `tasks` / `slis` layer is unchanged.
+
 ## Recent Fixes (January 2026)
 
 ### Codebundle Detail Page Shows Wrong Last Updated Date
 **Symptom:** Detail page shows database sync time instead of git commit date  
 **Cause:** `git_updated_at` field not included in API response  
 **Fix:** Added `git_updated_at` to return dict in `backend/app/main.py` line ~577  
-**File:** `backend/app/main.py` - `/api/v1/collections/{collection_slug}/codebundles/{codebundle_slug}` endpoint
+**File:** `backend/app/main.py` - `/api/v1/plugins/{plugin_slug}/skills/{skill_slug}` endpoint (legacy alias `/api/v1/collections/{collection_slug}/codebundles/{codebundle_slug}`)
 
 ### User Variables Tab Always Empty
 **Symptom:** Variables section shows no data even though variables exist  

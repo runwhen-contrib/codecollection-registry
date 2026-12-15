@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
     PROJECT_NAME: str = "RunWhen Skills Registry"
 
-    # Config-file paths (codecollections.yaml, schedules.yaml, sources.yaml).
+    # Config-file paths (plugins.yaml, schedules.yaml, sources.yaml).
     #
     # Historically these were hardcoded to /app/<file>.yaml and mounted from
     # ConfigMaps using `subPath`, which has a critical limitation: subPath
@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     #
     # By exposing these as env-driven settings, k8s deployments can mount
     # each ConfigMap as a *directory* (no subPath) and point the env vars
-    # at the resulting paths (e.g. /etc/cc-registry/codecollections/codecollections.yaml).
+    # at the resulting paths (e.g. /etc/cc-registry/plugins/plugins.yaml).
     # Directory mounts auto-update; subPath mounts don't.
     #
     # Defaults preserve the legacy /app/<file>.yaml behavior so local dev
@@ -92,9 +92,15 @@ class Settings(BaseSettings):
     # (see app/tasks/celery_app.py::load_schedules_from_yaml). Hot-reload
     # via directory mount avoids the *deploy* step but you still need to
     # restart the scheduler pod for new schedules to take effect.
-    # `codecollections.yaml` and `sources.yaml` are re-read on every task
+    # `plugins.yaml` and `sources.yaml` are re-read on every task
     # invocation and pick up changes within ~60s of a ConfigMap edit.
-    CODECOLLECTIONS_FILE: str = "/app/codecollections.yaml"
+    #
+    # `PLUGIN_SOURCES_FILE` is the new `plugin_sources:` config. It is
+    # resolved by app/core/plugin_sources.py, which falls back to the
+    # legacy `CODECOLLECTIONS_FILE` (old `codecollections:` key still
+    # read for one release) and then to the baked /app/plugins.yaml.
+    PLUGIN_SOURCES_FILE: str = "/app/plugins.yaml"
+    CODECOLLECTIONS_FILE: str = "/app/codecollections.yaml"  # legacy fallback
     SCHEDULES_FILE: str = "/app/schedules.yaml"
     SOURCES_FILE: str = "/app/sources.yaml"
 
@@ -152,26 +158,12 @@ class Settings(BaseSettings):
                     logger.error(f"Failed to convert REDIS_DB '{self.REDIS_DB}' to int: {e}, defaulting to 0")
                     self.REDIS_DB = 0
 
-        # Prefer baked /app/codecollections.yaml when a mounted ConfigMap still
-        # holds legacy non-plugin codecollections entries (or does not exist).
-        import os
-        baked_yaml = "/app/codecollections.yaml"
-        if self.CODECOLLECTIONS_FILE != baked_yaml and os.path.exists(baked_yaml):
-            try:
-                if not os.path.exists(self.CODECOLLECTIONS_FILE):
-                    self.CODECOLLECTIONS_FILE = baked_yaml
-                else:
-                    with open(self.CODECOLLECTIONS_FILE, "r", encoding="utf-8") as fh:
-                        mounted_text = fh.read()
-                    if "runwhen-plugins" not in mounted_text and "plugin_path" not in mounted_text:
-                        logger.info(
-                            f"CODECOLLECTIONS_FILE ({self.CODECOLLECTIONS_FILE}) has no V13 plugin entries; "
-                            f"using baked {baked_yaml} instead."
-                        )
-                        self.CODECOLLECTIONS_FILE = baked_yaml
-            except Exception as e:
-                logger.warning(f"Could not inspect {self.CODECOLLECTIONS_FILE}: {e}")
-        
+        # NOTE: config-file precedence for `plugins.yaml` vs the legacy
+        # `codecollections.yaml` is owned by app/core/plugin_sources.py
+        # (`resolve_config_path`), which runs on every task invocation and
+        # logs which file won. Do not duplicate that policy here — settings
+        # only carries the raw env-driven paths.
+
         return self
     
     class Config:

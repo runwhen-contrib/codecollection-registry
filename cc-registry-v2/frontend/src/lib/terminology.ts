@@ -54,7 +54,7 @@ export const CONCEPTS = {
   CODEBUNDLE: { singular: "Skill", plural: "Skills" },
   // Runtime instantiation of a Skill inside a workspace.
   SKILL: { singular: "Skill", plural: "Skills" },
-  CODECOLLECTION: { singular: "Plugin", plural: "Plugins" },
+  PLUGIN: { singular: "Plugin", plural: "Plugins" },
   SLI: { singular: "Monitor", plural: "Monitors" },
   TASKSET: { singular: "Runbook", plural: "Runbooks" },
 } as const;

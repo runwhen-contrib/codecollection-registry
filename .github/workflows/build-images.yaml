@@ -5,7 +5,7 @@ on:
     paths:
       - 'cc-registry-v2/**'
       - 'mcp-server/**'
-      - 'codecollections.yaml'
+      - 'plugins.yaml'
       - '.github/workflows/build-images.yaml'
 
   workflow_dispatch:
@@ -78,8 +78,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Copy codecollections.yaml to backend build context
-        run: cp codecollections.yaml cc-registry-v2/backend/codecollections.yaml
+      - name: Copy plugins.yaml to backend build context
+        run: cp plugins.yaml cc-registry-v2/backend/plugins.yaml
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2

@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, '/app')
 
 from app.core.database import SessionLocal
-from app.models import CodeCollection, Codebundle
+from app.models import Plugin, Codebundle
 from app.models.raw_data import RawRepositoryData
 from app.tasks.fixed_parser import parse_robot_file_content
 from app.tasks.plugin_sync import (
@@ -107,7 +107,7 @@ def main():
         print(f"Cleared {raw_data_before} raw repository files")
         
         # Step 3: Get collections from database
-        collections = db.query(CodeCollection).all()
+        collections = db.query(Plugin).all()
         print(f"Step 3: Found {len(collections)} collections to process")
         
         if not collections:
@@ -177,7 +177,7 @@ def main():
 
         plugin_skills_created = 0
         for collection_slug, files in plugin_files_by_collection.items():
-            collection = db.query(CodeCollection).filter(CodeCollection.slug == collection_slug).first()
+            collection = db.query(Plugin).filter(Plugin.slug == collection_slug).first()
             if not collection:
                 continue
             parsed_plugin = parse_collection_plugin_from_files(
@@ -204,14 +204,14 @@ def main():
                 result = parse_robot_file_content(robot_file.file_content, robot_file.file_path, robot_file.collection_slug)
                 if result:
                     # Get the collection
-                    collection = db.query(CodeCollection).filter(CodeCollection.slug == result['collection_slug']).first()
+                    collection = db.query(Plugin).filter(Plugin.slug == result['collection_slug']).first()
                     if collection:
                         # Check if codebundle already exists
                         existing = db.query(Codebundle).filter(Codebundle.slug == result['slug']).first()
                         if not existing:
                             # Create new codebundle
                             codebundle = Codebundle(
-                                codecollection_id=collection.id,
+                                plugin_id=collection.id,
                                 name=result['name'],
                                 slug=result['slug'],
                                 display_name=result['display_name'],

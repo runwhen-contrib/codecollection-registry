@@ -144,8 +144,8 @@ const Chat: React.FC = () => {
         let additionalContext = '';
         if (codebundleContext) {
           additionalContext = `Context: This question is about the "${codebundleContext.name}" Skill`;
-          if (codebundleContext.collectionSlug) {
-            additionalContext += ` (slug: ${codebundleContext.slug}, plugin: ${codebundleContext.collectionSlug})`;
+          if (codebundleContext.pluginSlug) {
+            additionalContext += ` (slug: ${codebundleContext.slug}, plugin: ${codebundleContext.pluginSlug})`;
           }
           if (codebundleContext.description) {
             additionalContext += `. Description: ${codebundleContext.description}`;
@@ -687,7 +687,7 @@ const Chat: React.FC = () => {
                                   </Box>
                                   
                                   <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.5 }}>
-                                    {task.collection_name} • {task.platform}
+                                    {(task.plugin_name ?? task.collection_name)} • {task.platform}
                                   </Typography>
                                 </Box>
                               ))}

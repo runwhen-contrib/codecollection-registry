@@ -28,13 +28,34 @@ def ensure_base_tables():
     from sqlalchemy import text
     from app.core.database import Base, engine
     # Import all models so they are registered on Base.metadata
-    from app.models import CodeCollection, Codebundle, CodeCollectionVersion, AIEnhancementLog, TaskGrowthMetric  # noqa: F401
-    from app.models.vector_models import VectorCodebundle, VectorCodecollection, VectorLibrary, VectorDocumentation  # noqa: F401
+    from app.models import Plugin, Codebundle, PluginVersion, AIEnhancementLog, TaskGrowthMetric  # noqa: F401
+    from app.models.vector_models import VectorCodebundle, VectorPlugin, VectorLibrary, VectorDocumentation  # noqa: F401
 
     # pgvector extension must exist before creating vector tables
     with engine.connect() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         conn.commit()
+
+        # Existing database mid CodeCollection -> Plugin rename: the legacy
+        # `codecollections` table is still present and `plugins` is not. Let
+        # migration 005 perform the rename instead of letting create_all()
+        # create an empty `plugins` table, which would then block the rename
+        # and strand the existing rows.
+        try:
+            row = conn.execute(
+                text(
+                    "SELECT to_regclass('codecollections') AS legacy, "
+                    "       to_regclass('plugins') AS current"
+                )
+            ).first()
+        except Exception:
+            row = None
+        if row is not None and row.legacy is not None and row.current is None:
+            print(
+                "Legacy `codecollections` table detected without `plugins`; "
+                "deferring base-table creation to migration 005."
+            )
+            return
 
     print("Ensuring base tables exist...")
     Base.metadata.create_all(bind=engine)

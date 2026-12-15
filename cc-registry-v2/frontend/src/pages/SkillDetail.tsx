@@ -257,7 +257,7 @@ const SkillDetail: React.FC = () => {
       if (!collectionSlug || !codebundleSlug) return;
       
       try {
-        const codebundleData = await apiService.getCodeBundleBySlug(collectionSlug, codebundleSlug);
+        const codebundleData = await apiService.getSkillBySlug(collectionSlug, codebundleSlug);
         setCodebundle(codebundleData);
       } catch (err) {
         setError('Failed to load skill');
@@ -299,8 +299,9 @@ const SkillDetail: React.FC = () => {
     );
   }
 
-  const pluginName = codebundle.codecollection?.name || 'Plugins';
-  const pluginSlug = codebundle.codecollection?.slug;
+  const plugin = codebundle.plugin ?? codebundle.codecollection;
+  const pluginName = plugin?.name || 'Plugins';
+  const pluginSlug = plugin?.slug;
   const totalTools = (codebundle.task_count || 0) + (codebundle.sli_count || 0);
   const toolCount = codebundle.tasks?.length || 0;
   const variableCount = codebundle.user_variables?.length || 0;
@@ -380,7 +381,7 @@ const SkillDetail: React.FC = () => {
             />
           }
           onClick={() => {
-            const context = `I have a question about the "${codebundle.display_name}" Skill from the ${codebundle.codecollection?.name || 'unknown'} plugin.\n\nSkill Details:\n- Description: ${codebundle.description || 'N/A'}\n- Platform: ${platformName}\n- Tasks: ${codebundle.task_count || 0}\n- Access Level: ${codebundle.access_level || 'N/A'}`;
+            const context = `I have a question about the "${codebundle.display_name}" Skill from the ${plugin?.name || 'unknown'} plugin.\n\nSkill Details:\n- Description: ${codebundle.description || 'N/A'}\n- Platform: ${platformName}\n- Tasks: ${codebundle.task_count || 0}\n- Access Level: ${codebundle.access_level || 'N/A'}`;
             
             navigate('/chat', { 
               state: { 
@@ -388,7 +389,7 @@ const SkillDetail: React.FC = () => {
                 codebundleContext: {
                   name: codebundle.display_name,
                   slug: codebundle.slug,
-                  collectionSlug: codebundle.codecollection?.slug,
+                  pluginSlug: plugin?.slug,
                   description: codebundle.description,
                   tasks: codebundle.tasks,
                   platform: platformName,
@@ -427,7 +428,7 @@ const SkillDetail: React.FC = () => {
                 </Typography>
               </Box>
               
-              {codebundle.codecollection?.git_url && codebundle.codecollection.git_url.includes('runwhen-contrib') ? (
+              {plugin?.git_url && plugin.git_url.includes('runwhen-contrib') ? (
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                   <CheckCircleIcon sx={{ fontSize: '1rem', color: 'success.main' }} />
                   <Typography variant="body2" sx={{ fontWeight: 600, color: 'success.main' }}>
@@ -705,27 +706,27 @@ const SkillDetail: React.FC = () => {
                 </Typography>
               </Box>
               
-              {codebundle.codecollection && (
+              {plugin && (
                 <Box sx={{ mb: 1.5 }}>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.5 }}>
                     Plugin
                   </Typography>
                   <Link 
-                    to={`/plugins/${codebundle.codecollection.slug}`}
+                    to={`/plugins/${plugin.slug}`}
                     style={{ textDecoration: 'none' }}
                   >
                     <Typography variant="body2" color="primary" sx={{ fontWeight: 500 }}>
-                      {codebundle.codecollection.name}
+                      {plugin.name}
                     </Typography>
                   </Link>
                 </Box>
               )}
               
-              {codebundle.codecollection?.git_url && (
+              {plugin?.git_url && (
                 <Button
                   variant="outlined"
                   startIcon={<GitHubIcon />}
-                  href={codebundle.runbook_source_url || `${codebundle.codecollection.git_url}/tree/${(codebundle.codecollection as any).git_ref || 'main'}/codebundles/${codebundle.slug}`}
+                  href={codebundle.runbook_source_url || `${plugin.git_url}/tree/${(plugin as any).git_ref || 'main'}/codebundles/${codebundle.slug}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   fullWidth
@@ -771,10 +772,10 @@ const SkillDetail: React.FC = () => {
                           View SKILL.md on GitHub →
                         </a>
                       </Typography>
-                    ) : codebundle.codecollection?.git_url && (
+                    ) : plugin?.git_url && (
                       <Typography variant="body2" sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
                         <a
-                          href={`${codebundle.codecollection.git_url}/blob/${(codebundle.codecollection as any).git_ref || 'main'}/codebundles/${codebundle.slug}/README.md`}
+                          href={`${plugin.git_url}/blob/${(plugin as any).git_ref || 'main'}/codebundles/${codebundle.slug}/README.md`}
                           target="_blank"
                           rel="noopener noreferrer"
                           style={{ color: 'inherit' }}
@@ -1064,12 +1065,12 @@ const SkillDetail: React.FC = () => {
                           This Skill may not require user-configured variables, or they have not been extracted yet. 
                           Check the source code on GitHub for the complete configuration requirements.
                         </Typography>
-                        {codebundle.codecollection?.git_url && (
+                        {plugin?.git_url && (
                           <Button
                             variant="outlined"
                             size="small"
                             startIcon={<GitHubIcon />}
-                            href={codebundle.runbook_source_url || `${codebundle.codecollection.git_url}/tree/${(codebundle.codecollection as any).git_ref || 'main'}/codebundles/${codebundle.slug}`}
+                            href={codebundle.runbook_source_url || `${plugin.git_url}/tree/${(plugin as any).git_ref || 'main'}/codebundles/${codebundle.slug}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             sx={{ mt: 2, textTransform: 'none' }}
@@ -1234,7 +1235,7 @@ const SkillDetail: React.FC = () => {
                   </Box>
 
                   {/* Git Information */}
-                  {codebundle.codecollection?.git_url && (
+                  {plugin?.git_url && (
                     <Box>
                       <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
                         Source Repository
@@ -1248,7 +1249,7 @@ const SkillDetail: React.FC = () => {
                         startIcon={<GitHubIcon />}
                         href={codebundle.runbook_source_url
                           ? `${codebundle.runbook_source_url}/commits`
-                          : `${codebundle.codecollection.git_url}/commits/${(codebundle.codecollection as any).git_ref || 'main'}/codebundles/${codebundle.slug}`}
+                          : `${plugin.git_url}/commits/${(plugin as any).git_ref || 'main'}/codebundles/${codebundle.slug}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         sx={{ textTransform: 'none' }}

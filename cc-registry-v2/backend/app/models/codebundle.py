@@ -8,7 +8,7 @@ class Codebundle(Base):
     __tablename__ = "codebundles"
     
     id = Column(Integer, primary_key=True, index=True)
-    codecollection_id = Column(Integer, ForeignKey("codecollections.id"), nullable=False)
+    plugin_id = Column(Integer, ForeignKey("plugins.id"), nullable=False)
     name = Column(String(255), nullable=False)
     slug = Column(String(255), nullable=False, index=True)
     display_name = Column(String(255))
@@ -74,7 +74,7 @@ class Codebundle(Base):
     git_updated_at = Column(DateTime)  # Last commit date from git for the codebundle folder
     
     # Relationships
-    codecollection = relationship("CodeCollection", back_populates="codebundles")
+    plugin = relationship("Plugin", back_populates="codebundles")
     
     def __repr__(self):
         return f"<Codebundle(id={self.id}, name='{self.name}', slug='{self.slug}')>"

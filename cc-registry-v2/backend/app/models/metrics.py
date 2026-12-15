@@ -4,12 +4,12 @@ from sqlalchemy.sql import func
 from app.core.database import Base
 
 
-class CodeCollectionMetrics(Base):
-    """Track metrics for CodeCollections over time"""
-    __tablename__ = "codecollection_metrics"
+class PluginMetrics(Base):
+    """Track metrics for Plugins over time"""
+    __tablename__ = "plugin_metrics"
     
     id = Column(Integer, primary_key=True, index=True)
-    codecollection_id = Column(Integer, ForeignKey("codecollections.id"), nullable=False)
+    plugin_id = Column(Integer, ForeignKey("plugins.id"), nullable=False)
     
     # Counts
     codebundle_count = Column(Integer, default=0)
@@ -30,10 +30,10 @@ class CodeCollectionMetrics(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # Relationships
-    codecollection = relationship("CodeCollection")
+    plugin = relationship("Plugin")
     
     def __repr__(self):
-        return f"<CodeCollectionMetrics(collection_id={self.codecollection_id}, date={self.snapshot_date})>"
+        return f"<PluginMetrics(plugin_id={self.plugin_id}, date={self.snapshot_date})>"
 
 
 class SystemMetrics(Base):

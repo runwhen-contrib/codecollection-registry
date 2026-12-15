@@ -1,7 +1,7 @@
 """
 V13 Plugins parser — `runwhen-plugins` (branch `v13/plugins-m4`).
 
-The legacy registry parses Robot Framework CodeCollections
+The legacy registry parses Robot Framework Plugins
 (`codebundles/<bundle>/runbook.robot`).  V13 replaces those with *plugins*
 that ship *skills*:
 

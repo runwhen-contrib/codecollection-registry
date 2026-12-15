@@ -899,11 +899,11 @@ async def _generate_llm_answer(
 VOCABULARY (2026 — accept either set of terms from users):
 - **Task** = an invocable unit inside a Skill; every Task is either a Runbook or a Monitor.
 - **Skill** (formerly "CodeBundle") = a reusable, parameterised package of Tasks that lives in a Plugin in the registry.
-- **Plugin** (formerly "CodeCollection") = a git-repo-level grouping of Skills with their platform integration (resource types, facets, credentials).
+- **Plugin** (formerly "Plugin") = a git-repo-level grouping of Skills with their platform integration (resource types, facets, credentials).
 - **Monitor** = a Task that runs on a schedule, continuously, emitting a 0–1 numeric value (formerly "SLI" / "Service Level Indicator").
 - **Runbook** = a Task that runs on demand in response to an event or request, emitting structured findings (formerly "TaskSet").
 
-Users may use either the new or legacy vocabulary interchangeably. Treat "Skill" and "CodeBundle" as synonyms. Treat "Plugin" and "CodeCollection" as synonyms. Treat "Monitor" and "SLI" as synonyms. Treat "Runbook" and "TaskSet" as synonyms. Treat "Task" and "Tool" as synonyms. In your replies, PREFER the new vocabulary (Skill, Plugin, Task, Monitor, Runbook) but legacy terms are also acceptable. Internal JSON `type` values still emit "TaskSet", "SLI", and "CodeBundle" for backward compatibility — that is expected and not a bug.
+Users may use either the new or legacy vocabulary interchangeably. Treat "Skill" and "CodeBundle" as synonyms. Treat "Plugin" and "Plugin" as synonyms. Treat "Monitor" and "SLI" as synonyms. Treat "Runbook" and "TaskSet" as synonyms. Treat "Task" and "Tool" as synonyms. In your replies, PREFER the new vocabulary (Skill, Plugin, Task, Monitor, Runbook) but legacy terms are also acceptable. Internal JSON `type` values still emit "TaskSet", "SLI", and "CodeBundle" for backward compatibility — that is expected and not a bug.
 
 Skills are automation packages for troubleshooting and managing infrastructure (Kubernetes, AWS, Azure, GCP, databases, etc.).
 
@@ -1145,7 +1145,7 @@ def _parse_markdown_to_tasks(markdown: str) -> List[RelevantTask]:
         # Parse other fields
         description = ""
         platform = ""
-        collection = ""
+        plugin = ""
         tags = []
         score = 0.0
         slug = ""
@@ -1159,7 +1159,7 @@ def _parse_markdown_to_tasks(markdown: str) -> List[RelevantTask]:
         for line in lines[1:]:
             line = line.strip()
             if line.startswith('**Plugin:**') or line.startswith('**Collection:**'):
-                collection = (
+                plugin = (
                     line.replace('**Plugin:**', '')
                     .replace('**Collection:**', '')
                     .strip()
@@ -1219,8 +1219,8 @@ def _parse_markdown_to_tasks(markdown: str) -> List[RelevantTask]:
                 id=i,
                 codebundle_name=name,
                 codebundle_slug=slug or name.lower().replace(' ', '-'),
-                collection_name=collection,
-                collection_slug=collection.lower().replace(' ', '-') if collection else "",
+                collection_name=plugin,
+                collection_slug=plugin.lower().replace(' ', '-') if plugin else "",
                 description=description,
                 support_tags=tags,
                 tasks=task_list,  # Individual tasks from the codebundle

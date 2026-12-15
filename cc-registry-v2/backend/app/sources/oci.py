@@ -337,7 +337,7 @@ class OCISource(ImageSource):
                 return None, None
             built_at = self._parse_created_timestamp(blob.get("created"))
             labels = (blob.get("config") or {}).get("Labels") or {}
-            cc_sha = labels.get("io.runwhen.codecollection.commit") or labels.get(
+            cc_sha = labels.get("io.runwhen.plugin.commit") or labels.get(
                 "org.opencontainers.image.revision"
             )
             rt_sha = labels.get("io.runwhen.runtime.commit")

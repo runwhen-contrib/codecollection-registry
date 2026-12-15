@@ -1,5 +1,5 @@
 """
-Pydantic response models for the PAPI-facing CodeCollection catalog API.
+Pydantic response models for the PAPI-facing Plugin catalog API.
 
 These shapes are part of the contract PAPI (and any other consumer)
 depends on. Keep field names stable; add new fields rather than renaming.
@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 
 class ImageRef(BaseModel):
-    """One built image ref (1:1 with a CodeCollectionVersion row)."""
+    """One built image ref (1:1 with a PluginVersion row)."""
 
     ref: str = Field(..., description="Git ref this build represents (branch/tag).")
     ref_type: str = Field(..., description="'branch' | 'tag' | 'release'.")
@@ -38,7 +38,7 @@ class ImageRef(BaseModel):
 
 
 class CatalogEntry(BaseModel):
-    """A single CodeCollection plus its currently-resolved pointers."""
+    """A single Plugin plus its currently-resolved pointers."""
 
     slug: str
     name: str

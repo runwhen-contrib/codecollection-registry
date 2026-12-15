@@ -2,7 +2,7 @@
 Image source plugin system.
 
 Each `ImageSource` implementation knows how to discover the set of built
-image refs for a given CodeCollection and pick the `latest` / `stable`
+image refs for a given Plugin and pick the `latest` / `stable`
 pointers. Built-in sources:
 
   - oci     – polls an OCI Distribution v2 registry (GHCR, GAR, Quay, ECR, ...)

@@ -162,7 +162,7 @@ class AIEnhancementService:
             "task_count": len(actual_tasks),
             "platform": codebundle.discovery_platform or "Generic",
             "resource_types": codebundle.discovery_resource_types or [],
-            "codecollection_name": codebundle.codecollection.name if codebundle.codecollection else "Unknown",
+            "codecollection_name": codebundle.plugin.name if codebundle.plugin else "Unknown",
             "robot_content": robot_content[:1000] if robot_content else None  # First 1000 chars for context
         }
     
@@ -173,7 +173,7 @@ class AIEnhancementService:
             
             # Look for the robot file in raw repository data
             robot_file = self.db.query(RawRepositoryData).filter(
-                RawRepositoryData.collection_slug == codebundle.codecollection.slug,
+                RawRepositoryData.collection_slug == codebundle.plugin.slug,
                 RawRepositoryData.file_path.like(f'%{codebundle.slug}%'),
                 RawRepositoryData.file_type == 'robot'
             ).first()
@@ -184,7 +184,7 @@ class AIEnhancementService:
             # Fallback: try to find by runbook path
             if codebundle.runbook_path:
                 robot_file = self.db.query(RawRepositoryData).filter(
-                    RawRepositoryData.collection_slug == codebundle.codecollection.slug,
+                    RawRepositoryData.collection_slug == codebundle.plugin.slug,
                     RawRepositoryData.file_path == codebundle.runbook_path
                 ).first()
                 

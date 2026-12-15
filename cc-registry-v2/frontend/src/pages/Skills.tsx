@@ -23,17 +23,17 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import { Link, useSearchParams } from 'react-router-dom';
-import { apiService, CodeBundle, CodeCollection } from '../services/api';
+import { apiService, CodeBundle, Plugin } from '../services/api';
 
 const Skills: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [codebundles, setCodebundles] = useState<CodeBundle[]>([]);
-  const [collections, setCollections] = useState<CodeCollection[]>([]);
+  const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCollection, setSelectedCollection] = useState('');
+  const [selectedPlugin, setSelectedPlugin] = useState('');
   const [selectedPlatform, setSelectedPlatform] = useState('');
   const [selectedAccessLevel, setSelectedAccessLevel] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -44,15 +44,15 @@ const Skills: React.FC = () => {
   const [allTags, setAllTags] = useState<string[]>([]);
   const itemsPerPage = 24;
 
-  // Fetch all tags on mount and set initial collection filter from URL
+  // Fetch all tags on mount and set initial plugin filter from URL
   useEffect(() => {
-    const fetchCollectionsAndTags = async () => {
+    const fetchPluginsAndTags = async () => {
       try {
-        const [collectionsData, allCodebundlesData] = await Promise.all([
-          apiService.getCodeCollections(),
+        const [pluginsData, allCodebundlesData] = await Promise.all([
+          apiService.getPlugins(),
           apiService.getCodeBundles({ limit: 500 }), // Get all to extract unique tags
         ]);
-        setCollections(collectionsData);
+        setPlugins(pluginsData);
         
         // Extract unique tags
         const tagsSet = new Set<string>();
@@ -63,16 +63,17 @@ const Skills: React.FC = () => {
         });
         setAllTags(Array.from(tagsSet).sort());
         
-        // Set collection filter from URL params
-        const collectionParam = searchParams.get('collection');
-        if (collectionParam) {
-          setSelectedCollection(collectionParam);
+        // Set plugin filter from URL params (accepts the canonical `plugin`
+        // param and the legacy `collection` param).
+        const pluginParam = searchParams.get('plugin') ?? searchParams.get('collection');
+        if (pluginParam) {
+          setSelectedPlugin(pluginParam);
         }
       } catch (err) {
-        console.error('Error fetching collections and tags:', err);
+        console.error('Error fetching plugins and tags:', err);
       }
     };
-    fetchCollectionsAndTags();
+    fetchPluginsAndTags();
   }, [searchParams]);
 
   useEffect(() => {
@@ -92,7 +93,7 @@ const Skills: React.FC = () => {
         };
         
         if (searchTerm) params.search = searchTerm;
-        if (selectedCollection) params.collection_id = parseInt(selectedCollection);
+        if (selectedPlugin) params.plugin_id = parseInt(selectedPlugin);
         if (selectedTags.length > 0) params.tags = selectedTags.join(',');
         if (selectedPlatform) params.platform = selectedPlatform;
         if (selectedAccessLevel) params.access_level = selectedAccessLevel;
@@ -117,7 +118,7 @@ const Skills: React.FC = () => {
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [searchTerm, selectedCollection, selectedPlatform, selectedAccessLevel, selectedTags, hasAutoDiscovery, sortBy, page]);
+  }, [searchTerm, selectedPlugin, selectedPlatform, selectedAccessLevel, selectedTags, hasAutoDiscovery, sortBy, page]);
 
   if (initialLoading) {
     return (
@@ -144,7 +145,7 @@ const Skills: React.FC = () => {
 
   const handleClearFilters = () => {
     setSearchTerm('');
-    setSelectedCollection('');
+    setSelectedPlugin('');
     setSelectedPlatform('');
     setSelectedAccessLevel('');
     setSelectedTags([]);
@@ -206,14 +207,14 @@ const Skills: React.FC = () => {
           <FormControl sx={{ flex: '1 1 200px' }} size="small">
             <InputLabel>Plugin</InputLabel>
             <Select
-              value={selectedCollection}
-              onChange={(e) => { setSelectedCollection(e.target.value); setPage(1); }}
+              value={selectedPlugin}
+              onChange={(e) => { setSelectedPlugin(e.target.value); setPage(1); }}
               label="Plugin"
             >
               <MenuItem value="">All Plugins</MenuItem>
-              {collections.map((collection) => (
-                <MenuItem key={collection.id} value={collection.id.toString()}>
-                  {collection.name}
+              {plugins.map((plugin) => (
+                <MenuItem key={plugin.id} value={plugin.id.toString()}>
+                  {plugin.name}
                 </MenuItem>
               ))}
             </Select>
@@ -307,7 +308,7 @@ const Skills: React.FC = () => {
             >
               <CardActionArea
                 component={Link}
-                to={`/plugins/${codebundle.codecollection?.slug}/skills/${codebundle.slug}`}
+                to={`/plugins/${(codebundle.plugin ?? codebundle.codecollection)?.slug}/skills/${codebundle.slug}`}
                 sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
               >
                 <CardContent sx={{ flexGrow: 1 }}>
@@ -360,9 +361,9 @@ const Skills: React.FC = () => {
                         </Typography>
                       )}
                     </Typography>
-                    {codebundle.codecollection && (
+                    {(codebundle.plugin ?? codebundle.codecollection) && (
                       <Typography variant="body2" color="primary">
-                        {codebundle.codecollection.name}
+                        {(codebundle.plugin ?? codebundle.codecollection)!.name}
                       </Typography>
                     )}
                   </Box>

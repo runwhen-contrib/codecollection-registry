@@ -1,19 +1,19 @@
-from .code_collection import CodeCollection
+from .plugin import Plugin
 from .codebundle import Codebundle
 from .raw_data import RawYamlData, RawRepositoryData
-from .metrics import CodeCollectionMetrics, SystemMetrics
+from .metrics import PluginMetrics, SystemMetrics
 from .ai_config import AIConfiguration
 from .ai_enhancement_log import AIEnhancementLog
-from .version import CodeCollectionVersion, VersionCodebundle
+from .version import PluginVersion, VersionCodebundle
 from .task_execution import TaskExecution
 from .helm_chart import HelmChart, HelmChartVersion, HelmChartTemplate
 from .analytics import TaskGrowthMetric
-from .vector_models import VectorCodebundle, VectorCodecollection, VectorLibrary, VectorDocumentation
+from .vector_models import VectorCodebundle, VectorPlugin, VectorLibrary, VectorDocumentation
 
 __all__ = [
-    "CodeCollection", "Codebundle", "RawYamlData", "RawRepositoryData",
-    "CodeCollectionMetrics", "SystemMetrics", "AIConfiguration", "AIEnhancementLog",
-    "CodeCollectionVersion", "VersionCodebundle", "TaskExecution",
+    "Plugin", "Codebundle", "RawYamlData", "RawRepositoryData",
+    "PluginMetrics", "SystemMetrics", "AIConfiguration", "AIEnhancementLog",
+    "PluginVersion", "VersionCodebundle", "TaskExecution",
     "HelmChart", "HelmChartVersion", "HelmChartTemplate", "TaskGrowthMetric",
-    "VectorCodebundle", "VectorCodecollection", "VectorLibrary", "VectorDocumentation",
+    "VectorCodebundle", "VectorPlugin", "VectorLibrary", "VectorDocumentation",
 ]

@@ -58,10 +58,10 @@ Celery Beat dispatches scheduled-sync
          ▼
 Worker: sync_parse_enhance_workflow_task
   │
-  ├── Step 1: sync_all_collections_task
-  │     Clone/update git repos for each CodeCollection
+  ├── Step 1: sync_all_plugins_task
+  │     Clone/update git repos for each Plugin
   │
-  ├── Step 2: parse_all_codebundles_task
+  ├── Step 2: parse_all_plugins_task
   │     Parse meta.yaml, *.robot files, README.md
   │     Extract Tasks — Runbooks (TaskSets) and Monitors (SLIs) — plus metadata and support tags
   │     INSERT/UPDATE Skills (DB table: codebundles) in PostgreSQL
@@ -73,7 +73,7 @@ Worker: sync_parse_enhance_workflow_task
   │
   └── Step 4: index_codebundles_task
         Generate embeddings (Azure OpenAI text-embedding-3-small)
-        Upsert into vector_codebundles and vector_codecollections
+        Upsert into vector_codebundles and vector_plugins
         via pgvector
 ```
 
@@ -179,10 +179,11 @@ The database image is `pgvector/pgvector:pg15`. The pgvector extension is enable
 
 | Table | Purpose |
 |---|---|
-| `codecollections` | CodeCollection metadata (name, slug, git_url, owner) |
+| `plugins` | Plugin metadata (name, slug, git_url, owner). Renamed from `codecollections` by alembic migration 005 |
+| `plugin_versions` | Per-ref image catalog rows (renamed from `codecollection_versions`) |
 | `codebundles` | Skill details (name, slug, description, Tasks, Monitors, AI metadata) — table name kept for backward compatibility |
 | `tasks` | Individual Task (Runbook / Monitor) definitions extracted from Skills — table name kept for backward compatibility |
-| `metrics` | Collection-level metrics and statistics |
+| `plugin_metrics` | Plugin-level metrics and statistics (renamed from `codecollection_metrics`) |
 | `ai_enhancement_log` | AI enhancement audit trail |
 | `helm_charts` | Helm chart versions and templates |
 | `analytics` | Task growth metrics |
@@ -193,7 +194,7 @@ The database image is `pgvector/pgvector:pg15`. The pgvector extension is enable
 | Table | Embedding dim | Content |
 |---|---|---|
 | `vector_codebundles` | 1536 | CodeBundle embeddings (name, description, tasks, readme) |
-| `vector_codecollections` | 1536 | Collection embeddings |
+| `vector_plugins` | 1536 | Plugin embeddings (renamed from `vector_codecollections`) |
 | `vector_libraries` | 1536 | Library/keyword embeddings |
 | `vector_documentation` | 1536 | Documentation page embeddings (crawled from sources.yaml) |
 
@@ -220,7 +221,8 @@ The server is **stateless**. `server_http.py` runs as a FastAPI app, registers M
 | Module | Key tasks | Purpose |
 |---|---|---|
 | `workflow_tasks` | `sync_parse_enhance_workflow_task` | 4-step pipeline: sync → parse → enhance → embed |
-| `registry_tasks` | `sync_all_collections_task`, `parse_all_codebundles_task` | Steps 1-2 of the pipeline |
+| `registry_tasks` | `sync_all_plugins_task`, `parse_all_plugins_task` | Steps 1-2 of the pipeline |
+| `image_sync_tasks` | `sync_plugin_image_tags_task` | Refresh the per-ref image catalog |
 | `ai_enhancement_tasks` | `enhance_pending_codebundles_task` | Step 3: AI metadata enhancement |
 | `indexing_tasks` | `index_codebundles_task`, `index_documentation_task`, `reindex_all_task` | Step 4: embedding generation + pgvector storage |
 | `analytics_tasks` | `compute_task_growth_analytics` | Daily analytics |

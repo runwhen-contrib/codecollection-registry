@@ -66,13 +66,13 @@ services:
     volumes:
       - .:/app
       - ./data:/app/data
-      # Mount parent codecollections.yaml
-      - ../../codecollections.yaml:/app/codecollections.yaml:ro
+      # Mount parent plugins.yaml (plugin sources)
+      - ../../plugins.yaml:/app/plugins.yaml:ro
     env_file:
       - az.secret
     environment:
       - PYTHONUNBUFFERED=1
-    command: python indexer.py --config /app/codecollections.yaml
+    command: python indexer.py --config /app/plugins.yaml
     networks:
       - mcp-network
     profiles:
@@ -88,10 +88,10 @@ services:
     volumes:
       - .:/app
       - ./data:/app/data
-      - ../../codecollections.yaml:/app/codecollections.yaml:ro
+      - ../../plugins.yaml:/app/plugins.yaml:ro
     environment:
       - PYTHONUNBUFFERED=1
-    command: python indexer.py --config /app/codecollections.yaml --local
+    command: python indexer.py --config /app/plugins.yaml --local
     networks:
       - mcp-network
     profiles:

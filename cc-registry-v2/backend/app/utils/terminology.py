@@ -2,16 +2,20 @@
 
 Phase 1 of the cosmetic naming convention realignment (2026) renames the
 user-facing surface to align with industry-standard automation + agentic
-vocabulary, while leaving every internal identifier (DB columns, JSON
-``type`` enum values, MCP tool function names, API paths, class names)
-byte-identical to the previous schema.
+vocabulary, while leaving JSON ``type`` enum values and MCP tool function
+names byte-identical to the previous schema.
+
+The CodeCollection layer has since been renamed to Plugin at every level
+(Python class, DB table, API path). The legacy names are still accepted as
+aliases for one release. The ``codebundles``/``tasks``/``slis`` layer keeps
+its legacy internal names.
 
 Mapping (internal -> display):
     Task        -> Task (umbrella concept; Runbook and Monitor are its subtypes)
     CodeBundle  -> Skill
     SLI         -> Monitor    (scheduled, continuous, numeric output)
     TaskSet     -> Runbook    (on-demand, event-triggered, findings)
-    CodeCollection -> Plugin
+    Plugin      -> Plugin     (formerly "CodeCollection")
 
 Lifecycle distinction:
     - A **Skill** is the registry-side, parameterised package (formerly

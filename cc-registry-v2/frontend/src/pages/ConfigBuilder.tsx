@@ -123,7 +123,7 @@ interface HelmValues {
   runnerControlAddr: string;
   runnerMetricsUrl: string;
   
-  // Code Collections
+  // Plugin sources (platform codeCollections key)
   codeCollections: Array<{
     repoURL: string;
     tag?: string;
@@ -253,7 +253,7 @@ const ConfigBuilder: React.FC = () => {
     runnerControlAddr: 'https://runner.beta.runwhen.com',
     runnerMetricsUrl: 'https://runner-cortex-tenant.beta.runwhen.com/push',
     
-    // Code Collections
+    // Plugin sources (platform codeCollections key)
     codeCollections: [
       {
         repoURL: 'https://github.com/runwhen-contrib/rw-cli-codecollection',
@@ -424,7 +424,7 @@ codeCollections:${repositoryConfigs.map(repo => `
   tag: ${repo.git_ref}`).join('')}
 
 # Skills included:${repositoryConfigs.map(repo => `
-# ${repo.collection_name} (${repo.git_ref}):${repo.codebundles.map(item => `
+# ${repo.plugin_name} (${repo.git_ref}):${repo.codebundles.map(item => `
 #   - ${item.codebundle.display_name || item.codebundle.name} (${item.codebundle.task_count} Tasks, ${item.codebundle.sli_count} Monitors)`).join('')}`).join('')}
 `;
   };
@@ -774,7 +774,7 @@ ${yamlString}`;
                   Workspace Builder
                 </Typography>
                 <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-                  Simple workspace configuration focusing on basic settings and code collections.
+                  Simple workspace configuration focusing on basic settings and plugins.
                 </Typography>
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, mb: 3 }}>
                   <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -787,7 +787,7 @@ ${yamlString}`;
                     ✅ Workspace & location settings
                   </Typography>
                   <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    ✅ Code collection management
+                    ✅ Plugin management
                   </Typography>
                 </Box>
                 <Button variant="outlined" fullWidth>
@@ -1956,11 +1956,11 @@ ${yamlString}`;
             </Typography>
 
           {repositoryConfigs.map((repo, index) => (
-            <Accordion key={repo.collection_slug} defaultExpanded={index === 0}>
+            <Accordion key={repo.plugin_slug} defaultExpanded={index === 0}>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, width: '100%' }}>
                   <Typography variant="h6" sx={{ flexGrow: 1 }}>
-                    {repo.collection_name}
+                    {repo.plugin_name}
                   </Typography>
                   <Chip 
                     label={`${repo.codebundles.length} Skill${repo.codebundles.length !== 1 ? 's' : ''}`} 
@@ -2015,7 +2015,7 @@ ${yamlString}`;
                         primary={
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                             <Link
-                              to={`/plugins/${repo.collection_slug}/skills/${item.codebundle.slug}`}
+                              to={`/plugins/${repo.plugin_slug}/skills/${item.codebundle.slug}`}
                               style={{ textDecoration: 'none', color: 'inherit' }}
                             >
                               <Typography variant="body2" sx={{ '&:hover': { color: 'primary.main' } }}>

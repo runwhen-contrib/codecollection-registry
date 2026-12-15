@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-DEPRECATED — CodeCollection Indexer (standalone CLI)
+DEPRECATED — Plugin Indexer (standalone CLI, formerly the CodeCollection Indexer)
 
 Embedding generation and vector storage have moved into the backend
 (cc-registry-v2/backend/app/tasks/indexing_tasks.py). The backend
@@ -84,7 +84,7 @@ class Library:
         return asdict(self)
 
 
-class CodeCollectionIndexer:
+class PluginIndexer:
     """
     Main indexer class that orchestrates the entire indexing pipeline.
     """
@@ -100,7 +100,7 @@ class CodeCollectionIndexer:
         
         Args:
             workspace_dir: Directory to clone repos into
-            collections_file: Path to codecollections.yaml
+            collections_file: Path to plugins.yaml
             prefer_local_embeddings: Use local model instead of Azure
         """
         self.base_dir = Path(__file__).parent
@@ -117,8 +117,8 @@ class CodeCollectionIndexer:
         if collections_file:
             self.collections_file = Path(collections_file)
         else:
-            # Look for codecollections.yaml in project root
-            self.collections_file = self.base_dir.parent.parent / "codecollections.yaml"
+            # Look for plugins.yaml (plugin sources) in project root
+            self.collections_file = self.base_dir.parent.parent / "plugins.yaml"
         
         # Initialize components
         self.robot_parser = RobotParser()
@@ -552,7 +552,7 @@ class CodeCollectionIndexer:
         """
         start_time = datetime.now()
         logger.info("=" * 60)
-        logger.info("Starting CodeCollection Indexer")
+        logger.info("Starting Plugin Indexer")
         logger.info("=" * 60)
         
         # Load collections config
@@ -867,7 +867,7 @@ def main():
     parser.add_argument(
         "--config",
         type=str,
-        help="Path to codecollections.yaml"
+        help="Path to plugins.yaml (legacy codecollections.yaml still accepted)"
     )
     parser.add_argument(
         "--docs-only",
@@ -877,7 +877,7 @@ def main():
     
     args = parser.parse_args()
     
-    indexer = CodeCollectionIndexer(
+    indexer = PluginIndexer(
         workspace_dir=args.workspace,
         collections_file=args.config,
         prefer_local_embeddings=args.local

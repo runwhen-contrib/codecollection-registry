@@ -1,5 +1,13 @@
 """
-API endpoints for CodeCollection versions management.
+API endpoints for Plugin versions management.
+
+Two routers are exposed from the same handlers:
+
+  * ``router``          — legacy paths under ``/api/v1/registry/...``
+  * ``router_plugins``  — canonical paths under ``/api/v1/plugins/...``
+
+Both answer with identical payloads; the legacy paths carry a
+``Deprecation: true`` response header (set in ``app.main``).
 """
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -8,38 +16,39 @@ from sqlalchemy import desc
 
 from app.core.database import get_db
 from app.core.visibility import public_only
-from app.models.code_collection import CodeCollection
-from app.models.version import CodeCollectionVersion, VersionCodebundle
+from app.models.plugin import Plugin
+from app.models.version import PluginVersion, VersionCodebundle
 
-router = APIRouter()
+router = APIRouter(prefix="/api/v1/registry", tags=["versions"])
+router_plugins = APIRouter(prefix="/api/v1/plugins", tags=["versions"])
 
 @router.get("/collections-with-versions")
-async def get_collections_with_versions(
+async def get_plugins_with_versions(
     db: Session = Depends(get_db),
-    limit: Optional[int] = Query(None, description="Limit number of collections returned"),
+    limit: Optional[int] = Query(None, description="Limit number of plugins returned"),
     offset: Optional[int] = Query(0, description="Offset for pagination")
 ):
     """
-    Get all CodeCollections with their versions (tags and branches).
+    Get all Plugins with their versions (tags and branches).
     """
     try:
-        # Public website endpoint -- hidden CCs are excluded.
+        # Public website endpoint -- hidden Plugins are excluded.
         query = public_only(
-            db.query(CodeCollection).options(
-                joinedload(CodeCollection.versions)
+            db.query(Plugin).options(
+                joinedload(Plugin.versions)
             )
-        ).order_by(CodeCollection.name)
+        ).order_by(Plugin.name)
 
         if limit:
             query = query.offset(offset).limit(limit)
         
-        collections = query.all()
+        plugins = query.all()
         
         result = []
-        for collection in collections:
+        for plugin in plugins:
             # Sort versions: main first, then latest tags, then other versions
             sorted_versions = sorted(
-                collection.versions,
+                plugin.versions,
                 key=lambda v: (
                     v.version_type != 'main',  # main first
                     not v.is_latest,          # latest next
@@ -48,18 +57,18 @@ async def get_collections_with_versions(
                 )
             )
             
-            collection_data = {
-                "id": collection.id,
-                "name": collection.name,
-                "slug": collection.slug,
-                "description": collection.description,
-                "repository_url": collection.git_url,
-                "git_url": collection.git_url,
-                "owner": collection.owner,
-                "owner_icon": collection.owner_icon,
-                "git_ref": collection.git_ref,
-                "created_at": collection.created_at,
-                "updated_at": collection.updated_at,
+            plugin_data = {
+                "id": plugin.id,
+                "name": plugin.name,
+                "slug": plugin.slug,
+                "description": plugin.description,
+                "repository_url": plugin.git_url,
+                "git_url": plugin.git_url,
+                "owner": plugin.owner,
+                "owner_icon": plugin.owner_icon,
+                "git_ref": plugin.git_ref,
+                "created_at": plugin.created_at,
+                "updated_at": plugin.updated_at,
                 "versions": [
                     {
                         "id": version.id,
@@ -74,44 +83,45 @@ async def get_collections_with_versions(
                         "synced_at": version.synced_at,
                         "is_active": version.is_active
                     }
-                    for version in sorted_versions[:10]  # Limit to 10 versions per collection
+                    for version in sorted_versions[:10]  # Limit to 10 versions per plugin
                 ]
             }
-            result.append(collection_data)
+            result.append(plugin_data)
         
         return result
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error fetching collections with versions: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Error fetching plugins with versions: {str(e)}")
 
-@router.get("/collections/{collection_slug}/versions")
-async def get_collection_versions(
-    collection_slug: str,
+@router_plugins.get("/{plugin_slug}/versions")
+@router.get("/collections/{plugin_slug}/versions")
+async def get_plugin_versions(
+    plugin_slug: str,
     db: Session = Depends(get_db),
     include_inactive: bool = Query(False, description="Include inactive versions")
 ):
     """
-    Get all versions for a specific CodeCollection.
+    Get all versions for a specific Plugin.
     """
-    collection = public_only(
-        db.query(CodeCollection).filter(CodeCollection.slug == collection_slug)
+    plugin = public_only(
+        db.query(Plugin).filter(Plugin.slug == plugin_slug)
     ).first()
     
-    if not collection:
-        raise HTTPException(status_code=404, detail="CodeCollection not found")
+    if not plugin:
+        raise HTTPException(status_code=404, detail="Plugin not found")
     
-    query = db.query(CodeCollectionVersion).filter(
-        CodeCollectionVersion.codecollection_id == collection.id
+    query = db.query(PluginVersion).filter(
+        PluginVersion.plugin_id == plugin.id
     )
     
     if not include_inactive:
-        query = query.filter(CodeCollectionVersion.is_active == True)
+        query = query.filter(PluginVersion.is_active == True)
     
     versions = query.order_by(
-        CodeCollectionVersion.version_type.asc(),  # main first
-        desc(CodeCollectionVersion.is_latest),     # latest next
-        CodeCollectionVersion.is_prerelease.asc(), # stable before prerelease
-        desc(CodeCollectionVersion.version_date)   # newest first
+        PluginVersion.version_type.asc(),  # main first
+        desc(PluginVersion.is_latest),     # latest next
+        PluginVersion.is_prerelease.asc(), # stable before prerelease
+        desc(PluginVersion.version_date)   # newest first
     ).all()
     
     return [
@@ -132,25 +142,26 @@ async def get_collection_versions(
         for version in versions
     ]
 
-@router.get("/collections/{collection_slug}/versions/{version_name}")
+@router_plugins.get("/{plugin_slug}/versions/{version_name}")
+@router.get("/collections/{plugin_slug}/versions/{version_name}")
 async def get_version_by_name(
-    collection_slug: str,
+    plugin_slug: str,
     version_name: str,
     db: Session = Depends(get_db)
 ):
     """
-    Get a specific version by collection slug and version name.
+    Get a specific version by plugin slug and version name.
     """
-    collection = public_only(
-        db.query(CodeCollection).filter(CodeCollection.slug == collection_slug)
+    plugin = public_only(
+        db.query(Plugin).filter(Plugin.slug == plugin_slug)
     ).first()
     
-    if not collection:
-        raise HTTPException(status_code=404, detail="CodeCollection not found")
+    if not plugin:
+        raise HTTPException(status_code=404, detail="Plugin not found")
     
-    version = db.query(CodeCollectionVersion).filter(
-        CodeCollectionVersion.codecollection_id == collection.id,
-        CodeCollectionVersion.version_name == version_name
+    version = db.query(PluginVersion).filter(
+        PluginVersion.plugin_id == plugin.id,
+        PluginVersion.version_name == version_name
     ).first()
     
     if not version:
@@ -168,45 +179,56 @@ async def get_version_by_name(
         "version_date": version.version_date,
         "synced_at": version.synced_at,
         "is_active": version.is_active,
+        # `plugin` is canonical; `codecollection` is the legacy key,
+        # removed in the release after this one.
+        "plugin": {
+            "id": plugin.id,
+            "name": plugin.name,
+            "slug": plugin.slug,
+            "description": plugin.description,
+            "repository_url": plugin.git_url,
+            "git_url": plugin.git_url
+        },
         "codecollection": {
-            "id": collection.id,
-            "name": collection.name,
-            "slug": collection.slug,
-            "description": collection.description,
-            "repository_url": collection.git_url,
-            "git_url": collection.git_url
+            "id": plugin.id,
+            "name": plugin.name,
+            "slug": plugin.slug,
+            "description": plugin.description,
+            "repository_url": plugin.git_url,
+            "git_url": plugin.git_url
         }
     }
 
-@router.get("/collections/{collection_slug}/latest-version")
+@router_plugins.get("/{plugin_slug}/latest-version")
+@router.get("/collections/{plugin_slug}/latest-version")
 async def get_latest_version(
-    collection_slug: str,
+    plugin_slug: str,
     db: Session = Depends(get_db),
     version_type: Optional[str] = Query(None, description="Filter by version type: tag, branch, main")
 ):
     """
-    Get the latest version for a CodeCollection.
+    Get the latest version for a Plugin.
     """
-    collection = public_only(
-        db.query(CodeCollection).filter(CodeCollection.slug == collection_slug)
+    plugin = public_only(
+        db.query(Plugin).filter(Plugin.slug == plugin_slug)
     ).first()
     
-    if not collection:
-        raise HTTPException(status_code=404, detail="CodeCollection not found")
+    if not plugin:
+        raise HTTPException(status_code=404, detail="Plugin not found")
     
-    query = db.query(CodeCollectionVersion).filter(
-        CodeCollectionVersion.codecollection_id == collection.id,
-        CodeCollectionVersion.is_active == True
+    query = db.query(PluginVersion).filter(
+        PluginVersion.plugin_id == plugin.id,
+        PluginVersion.is_active == True
     )
     
     if version_type:
-        query = query.filter(CodeCollectionVersion.version_type == version_type)
+        query = query.filter(PluginVersion.version_type == version_type)
     
     # Prefer main, then latest tagged versions
     version = query.order_by(
-        CodeCollectionVersion.version_type == 'main',  # main first
-        desc(CodeCollectionVersion.is_latest),         # latest next
-        desc(CodeCollectionVersion.version_date)       # newest first
+        PluginVersion.version_type == 'main',  # main first
+        desc(PluginVersion.is_latest),         # latest next
+        desc(PluginVersion.version_date)       # newest first
     ).first()
     
     if not version:
@@ -227,27 +249,28 @@ async def get_latest_version(
         "codebundle_count": len(version.codebundles)
     }
 
-@router.get("/collections/{collection_slug}/versions/{version_name}/codebundles")
+@router_plugins.get("/{plugin_slug}/versions/{version_name}/skills")
+@router.get("/collections/{plugin_slug}/versions/{version_name}/codebundles")
 async def get_version_codebundles(
-    collection_slug: str,
+    plugin_slug: str,
     version_name: str,
     db: Session = Depends(get_db),
     limit: Optional[int] = Query(None, description="Limit number of codebundles returned"),
     offset: Optional[int] = Query(0, description="Offset for pagination")
 ):
     """
-    Get all codebundles for a specific version.
+    Get all codebundles (Skills) for a specific version.
     """
-    collection = public_only(
-        db.query(CodeCollection).filter(CodeCollection.slug == collection_slug)
+    plugin = public_only(
+        db.query(Plugin).filter(Plugin.slug == plugin_slug)
     ).first()
     
-    if not collection:
-        raise HTTPException(status_code=404, detail="CodeCollection not found")
+    if not plugin:
+        raise HTTPException(status_code=404, detail="Plugin not found")
     
-    version = db.query(CodeCollectionVersion).filter(
-        CodeCollectionVersion.codecollection_id == collection.id,
-        CodeCollectionVersion.version_name == version_name
+    version = db.query(PluginVersion).filter(
+        PluginVersion.plugin_id == plugin.id,
+        PluginVersion.version_name == version_name
     ).first()
     
     if not version:
@@ -295,7 +318,3 @@ async def get_version_codebundles(
             for cb in codebundles
         ]
     }
-
-
-
-

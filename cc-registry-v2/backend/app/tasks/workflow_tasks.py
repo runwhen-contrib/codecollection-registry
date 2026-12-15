@@ -28,7 +28,7 @@ def sync_parse_enhance_workflow_task(self, limit: int = None):
     try:
         logger.info(f"Starting sync-parse-enhance-embed workflow (task {self.request.id})")
 
-        from app.tasks.registry_tasks import sync_all_collections_task, parse_all_codebundles_task
+        from app.tasks.registry_tasks import sync_all_plugins_task, parse_all_plugins_task
         from app.tasks.ai_enhancement_tasks import enhance_pending_codebundles_task
         from app.tasks.indexing_tasks import index_codebundles_task
 
@@ -39,7 +39,7 @@ def sync_parse_enhance_workflow_task(self, limit: int = None):
         })
         logger.info("Step 1/4: Syncing collections...")
         try:
-            sync_result = sync_all_collections_task()
+            sync_result = sync_all_plugins_task()
             logger.info(f"Sync completed: {sync_result}")
         except Exception as e:
             logger.error(f"Sync failed: {e}")
@@ -52,7 +52,7 @@ def sync_parse_enhance_workflow_task(self, limit: int = None):
         })
         logger.info("Step 2/4: Parsing codebundles...")
         try:
-            parse_result = parse_all_codebundles_task()
+            parse_result = parse_all_plugins_task()
             logger.info(f"Parse completed: {parse_result}")
         except Exception as e:
             logger.error(f"Parse failed: {e}")

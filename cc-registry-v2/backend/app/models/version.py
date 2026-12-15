@@ -4,16 +4,16 @@ from datetime import datetime
 from app.core.database import Base
 
 
-class CodeCollectionVersion(Base):
+class PluginVersion(Base):
     """
-    Represents a version of a CodeCollection.
+    Represents a version of a Plugin.
     Each version can point to a git tag, branch, or main branch and contains
     a snapshot of codebundles at that point in time.
     """
-    __tablename__ = "codecollection_versions"
+    __tablename__ = "plugin_versions"
     
     id = Column(Integer, primary_key=True, index=True)
-    codecollection_id = Column(Integer, ForeignKey("codecollections.id"), nullable=False)
+    plugin_id = Column(Integer, ForeignKey("plugins.id"), nullable=False)
     
     # Version information
     version_name = Column(String(100), nullable=False, index=True)  # e.g., "v1.0.0", "main", "develop"
@@ -40,7 +40,7 @@ class CodeCollectionVersion(Base):
     image_tag = Column(String(200), index=True)
     # Optional content-addressable digest for stronger pinning.
     image_digest = Column(String(80))
-    # Full commit sha this image was built from (codecollection repo).
+    # Full commit sha this image was built from (plugin repo).
     commit_hash = Column(String(40))
     # platform-robot-runtime sha embedded at build time (encoded in tag suffix).
     rt_revision = Column(String(40))
@@ -52,24 +52,24 @@ class CodeCollectionVersion(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
-    codecollection = relationship("CodeCollection", back_populates="versions")
+    plugin = relationship("Plugin", back_populates="versions")
     codebundles = relationship("VersionCodebundle", back_populates="version", cascade="all, delete-orphan")
     raw_files = relationship("RawRepositoryData", back_populates="version", cascade="all, delete-orphan")
     
     def __repr__(self):
-        return f"<CodeCollectionVersion(id={self.id}, collection='{self.codecollection.name if self.codecollection else 'Unknown'}', version='{self.version_name}')>"
+        return f"<PluginVersion(id={self.id}, plugin='{self.plugin.name if self.plugin else 'Unknown'}', version='{self.version_name}')>"
 
 
 class VersionCodebundle(Base):
     """
-    Represents a codebundle within a specific CodeCollection version.
+    Represents a codebundle within a specific Plugin version.
     This allows us to track which codebundles existed in each version
     and their state at that point in time.
     """
     __tablename__ = "version_codebundles"
     
     id = Column(Integer, primary_key=True, index=True)
-    version_id = Column(Integer, ForeignKey("codecollection_versions.id"), nullable=False)
+    version_id = Column(Integer, ForeignKey("plugin_versions.id"), nullable=False)
     
     # Codebundle snapshot data (copied from the main codebundle at version time)
     name = Column(String(255), nullable=False)
@@ -108,8 +108,7 @@ class VersionCodebundle(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
-    version = relationship("CodeCollectionVersion", back_populates="codebundles")
+    version = relationship("PluginVersion", back_populates="codebundles")
     
     def __repr__(self):
         return f"<VersionCodebundle(id={self.id}, version='{self.version.version_name if self.version else 'Unknown'}', name='{self.name}')>"
-

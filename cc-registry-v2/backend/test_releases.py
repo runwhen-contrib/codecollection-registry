@@ -13,14 +13,14 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 def test_release_models():
     """Test that the release models can be imported and instantiated"""
     try:
-        from app.models.release import CodeCollectionRelease, ReleaseCodebundle
-        from app.models.code_collection import CodeCollection
+        from app.models.release import PluginRelease, ReleaseCodebundle
+        from app.models.plugin import Plugin
         
         print("✅ Successfully imported release models")
         
         # Test model instantiation
-        release = CodeCollectionRelease(
-            codecollection_id=1,
+        release = PluginRelease(
+            plugin_id=1,
             tag_name="v1.0.0",
             git_ref="v1.0.0",
             release_name="Initial Release",
@@ -30,7 +30,7 @@ def test_release_models():
             release_date=datetime.utcnow()
         )
         
-        print("✅ Successfully created CodeCollectionRelease instance")
+        print("✅ Successfully created PluginRelease instance")
         
         codebundle = ReleaseCodebundle(
             release_id=1,
@@ -65,14 +65,14 @@ def test_api_models():
     try:
         from app.routers.releases import (
             ReleaseCodebundleResponse, 
-            CodeCollectionReleaseResponse,
-            CodeCollectionWithReleasesResponse
+            PluginReleaseResponse,
+            PluginWithReleasesResponse
         )
         
         print("✅ Successfully imported API response models")
         
         # Test response model creation
-        release_response = CodeCollectionReleaseResponse(
+        release_response = PluginReleaseResponse(
             id=1,
             tag_name="v1.0.0",
             git_ref="v1.0.0",

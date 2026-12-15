@@ -15,7 +15,7 @@ data:
     schedules:
       # YAML Validation - Sync collections from YAML to ensure all entries exist in database
       - name: validate-yaml-seed-daily
-        task: app.tasks.registry_tasks.sync_all_collections_task
+        task: app.tasks.registry_tasks.sync_all_plugins_task
         description: Sync YAML entries into database (validates all collections exist)
         schedule_type: crontab
         crontab:
@@ -42,7 +42,7 @@ data:
       # INDIVIDUAL TASKS (Disabled - available for manual trigger from Admin UI)
       # =============================================================================
       - name: sync-collections-manual
-        task: app.tasks.registry_tasks.sync_all_collections_task
+        task: app.tasks.registry_tasks.sync_all_plugins_task
         description: "[MANUAL] Sync all collections from repos"
         schedule_type: crontab
         crontab:
@@ -51,7 +51,7 @@ data:
         enabled: false
 
       - name: parse-codebundles-manual
-        task: app.tasks.registry_tasks.parse_all_codebundles_task
+        task: app.tasks.registry_tasks.parse_all_plugins_task
         description: "[MANUAL] Parse all codebundles from repos"
         schedule_type: crontab
         crontab:
@@ -213,12 +213,16 @@ spec:
         # the legacy /app/<file>.yaml subPath mounts. Directory mounts
         # auto-propagate ConfigMap updates from the kubelet (subPath
         # mounts don't). schedules.yaml is still only re-read on Celery
-        # beat startup, but codecollections.yaml + sources.yaml are now
-        # picked up within ~60s of a `kubectl apply` with no pod restart.
+        # beat startup, but sources.yaml is picked up within ~60s of a
+        # `kubectl apply` with no pod restart.
         - name: SCHEDULES_FILE
           value: /etc/cc-registry/schedules/schedules.yaml
         - name: SOURCES_FILE
           value: /etc/cc-registry/sources/sources.yaml
+        # Config file is baked into the image at /app/plugins.yaml. The legacy
+        # ConfigMap-based CODECOLLECTIONS_FILE value may stay for one release.
+        - name: PLUGIN_SOURCES_FILE
+          value: /app/plugins.yaml
         envFrom:
         - secretRef:
             name: azure-openai-credentials

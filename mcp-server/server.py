@@ -102,8 +102,26 @@ async def list_tools() -> List[Tool]:
             }
         ),
         Tool(
-            name="list_codecollections",
+            name="list_plugins",
             description="List all available Plugins",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "format": {
+                        "type": "string",
+                        "enum": ["markdown", "json", "summary"],
+                        "default": "markdown",
+                        "description": "Output format"
+                    }
+                }
+            }
+        ),
+        Tool(
+            name="list_codecollections",
+            description=(
+                "Deprecated alias for `list_plugins`. "
+                "Removed in a later release."
+            ),
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -170,8 +188,11 @@ async def call_tool(name: str, arguments: Any) -> List[TextContent]:
             return await handle_search_codebundles(arguments)
         elif name == "get_codebundle_details":
             return await handle_get_codebundle_details(arguments)
+        elif name == "list_plugins":
+            return await handle_list_plugins(arguments)
         elif name == "list_codecollections":
-            return await handle_list_codecollections(arguments)
+            # Deprecated alias for `list_plugins`. Removed in a later release.
+            return await handle_list_plugins(arguments)
         elif name == "find_library_info":
             return await handle_find_library_info(arguments)
         elif name == "get_development_requirements":
@@ -190,7 +211,7 @@ async def handle_list_codebundles(arguments: Dict[str, Any]) -> List[TextContent
     
     # Load data
     codebundles = data_loader.load_codebundles()
-    collections = data_loader.load_codecollections()
+    collections = data_loader.load_plugins()
     
     # Filter by collection if specified
     if collection_slug:
@@ -278,7 +299,7 @@ async def handle_search_codebundles(arguments: Dict[str, Any]) -> List[TextConte
     for i, cb in enumerate(results, 1):
         output += f"## {i}. {cb.get('display_name', cb.get('name'))}\n\n"
         output += f"- **Slug:** `{cb['slug']}`\n"
-        output += f"- **Collection:** {cb.get('collection_slug', 'N/A')}\n"
+        output += f"- **Plugin:** {cb.get('plugin_slug', cb.get('collection_slug', 'N/A'))}\n"
         output += f"- **Description:** {cb.get('description', 'N/A')}\n"
         output += f"- **Platform:** {cb.get('platform', 'N/A')}\n"
         output += f"- **Tags:** {', '.join(cb.get('support_tags', []))}\n"
@@ -318,7 +339,7 @@ async def handle_get_codebundle_details(arguments: Dict[str, Any]) -> List[TextC
     # Format detailed output
     output = f"# {cb.get('display_name', cb.get('name'))}\n\n"
     output += f"**Slug:** `{cb['slug']}`\n\n"
-    output += f"**Collection:** {cb.get('collection_slug', 'N/A')}\n\n"
+    output += f"**Plugin:** {cb.get('plugin_slug', cb.get('collection_slug', 'N/A'))}\n\n"
     output += f"**Platform:** {cb.get('platform', 'N/A')}\n\n"
     
     output += f"## Description\n\n{cb.get('description', 'No description available')}\n\n"
@@ -367,12 +388,12 @@ async def handle_get_codebundle_details(arguments: Dict[str, Any]) -> List[TextC
     return [TextContent(type="text", text=output)]
 
 
-async def handle_list_codecollections(arguments: Dict[str, Any]) -> List[TextContent]:
-    """Handle list_codecollections tool call"""
+async def handle_list_plugins(arguments: Dict[str, Any]) -> List[TextContent]:
+    """Handle list_plugins tool call (also the `list_codecollections` alias)."""
     format_type = arguments.get("format", "markdown")
     
-    # Load collections
-    collections = data_loader.load_codecollections()
+    # Load plugins
+    collections = data_loader.load_plugins()
     
     if format_type == "json":
         result = json.dumps({"codecollections": collections}, indent=2)
@@ -397,6 +418,11 @@ async def handle_list_codecollections(arguments: Dict[str, Any]) -> List[TextCon
             result += f"- **Skill Count:** {cc.get('codebundle_count', 0)}\n\n"
     
     return [TextContent(type="text", text=result)]
+
+
+async def handle_list_codecollections(arguments: Dict[str, Any]) -> List[TextContent]:
+    """Deprecated alias for `handle_list_plugins`. Removed in a later release."""
+    return await handle_list_plugins(arguments)
 
 
 async def handle_find_library_info(arguments: Dict[str, Any]) -> List[TextContent]:

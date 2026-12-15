@@ -207,7 +207,7 @@ const Admin: React.FC = () => {
               </Typography>
               <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
                 <Chip 
-                  label={`Collections: ${populationStatus.collections}`} 
+                  label={`Plugins: ${populationStatus.plugins ?? populationStatus.collections}`} 
                   color="primary" 
                   variant="outlined" 
                 />
@@ -234,7 +234,7 @@ const Admin: React.FC = () => {
                 Data Population
               </Typography>
               <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
-                This will clone all repositories from codecollections.yaml, parse all robot files, 
+                This will clone all repositories from plugins.yaml, parse all robot files, 
                 and populate the database with the complete registry data.
               </Typography>
               <Button
@@ -267,7 +267,7 @@ const Admin: React.FC = () => {
                 Clear All Data
               </Typography>
               <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
-                This will delete all collections, codebundles, and tasks from the database. 
+                This will delete all plugins, skills, and tasks from the database. 
                 Use this to start fresh before migration.
               </Typography>
               <Button

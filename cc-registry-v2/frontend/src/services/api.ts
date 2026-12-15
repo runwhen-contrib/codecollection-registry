@@ -54,7 +54,7 @@ api.interceptors.response.use(
   }
 );
 
-export interface CodeCollection {
+export interface Plugin {
   id: number;
   name: string;
   slug: string;
@@ -72,10 +72,15 @@ export interface CodeCollection {
     codebundle_count: number;
     total_tasks: number;
   };
-  versions?: CodeCollectionVersion[];
+  versions?: PluginVersion[];
 }
 
-export interface VersionCodebundle {
+/**
+ * A Skill as it appeared inside a single Plugin version.
+ * Renamed from `VersionCodebundle`; the "codebundle" identifier only
+ * survives in the Skill/Task layer, not in the Plugin layer.
+ */
+export interface VersionSkill {
   id: number;
   name: string;
   slug: string;
@@ -94,7 +99,7 @@ export interface VersionCodebundle {
   discovery_info: any;
 }
 
-export interface CodeCollectionVersion {
+export interface PluginVersion {
   id: number;
   version_name: string;
   git_ref: string;
@@ -109,7 +114,18 @@ export interface CodeCollectionVersion {
   created_at: string;
   updated_at: string;
   codebundle_count: number;
-  codebundles?: VersionCodebundle[];
+  codebundles?: VersionSkill[];
+  plugin?: {
+    id: number;
+    name: string;
+    slug: string;
+    description: string;
+    repository_url: string;
+  };
+  /**
+   * @deprecated Legacy key returned by older backend builds. Read `plugin`
+   * first and fall back to this. Removed in a later release.
+   */
   codecollection?: {
     id: number;
     name: string;
@@ -196,7 +212,18 @@ export interface CodeBundle {
     service_provider?: string;
     [key: string]: any;
   };
-  codecollection: {
+  plugin?: {
+    id: number;
+    name: string;
+    slug: string;
+    git_url: string;
+    git_ref?: string;
+  } | null;
+  /**
+   * @deprecated Legacy key returned by older backend builds. Read `plugin`
+   * first and fall back to this. Removed in a later release.
+   */
+  codecollection?: {
     id: number;
     name: string;
     slug: string;
@@ -225,8 +252,15 @@ export interface Task {
   codebundle_id: number;
   codebundle_name: string;
   codebundle_slug: string;
-  collection_name: string;
-  collection_slug: string;
+  plugin_id?: number;
+  plugin_name?: string;
+  plugin_slug?: string;
+  /**
+   * @deprecated Legacy keys returned by older backend builds. Read the
+   * `plugin_*` keys first and fall back to these. Removed in a later release.
+   */
+  collection_name?: string;
+  collection_slug?: string;
   description: string;
   read_only?: boolean | null;
   task_tags?: string[];
@@ -339,6 +373,11 @@ export const apiService = {
   // /api/v1/analytics/tasks-by-week (see getTasksByWeek below), backed
   // by real git-history analysis. This endpoint is just live counts.
   async getRegistryStats(): Promise<{
+    plugins?: number;
+    /**
+     * @deprecated Legacy alias for `plugins`, returned by older backend
+     * builds. Removed in a later release.
+     */
     collections: number;
     codebundles: number;
     tasks: number;
@@ -355,6 +394,12 @@ export const apiService = {
     slug: string;
     display_name: string;
     description: string;
+    plugin_name?: string;
+    plugin_slug?: string;
+    /**
+     * @deprecated Legacy aliases for `plugin_name` / `plugin_slug`. Removed
+     * in a later release.
+     */
     collection_name: string;
     collection_slug: string;
     platform: string;
@@ -371,6 +416,14 @@ export const apiService = {
     task_name: string;
     codebundle_name: string;
     codebundle_slug: string;
+    plugin_id?: number | null;
+    plugin_name?: string;
+    plugin_slug?: string;
+    /**
+     * @deprecated Legacy aliases for the `plugin_*` keys. Removed in a later
+     * release.
+     */
+    collection_id?: number | null;
     collection_name: string;
     collection_slug: string;
     git_updated_at: string | null;
@@ -385,30 +438,49 @@ export const apiService = {
     return response.data;
   },
 
-  // CodeCollections
-  async getCodeCollections(): Promise<CodeCollection[]> {
-    console.log('API: Getting collections from', `${API_BASE_URL}/registry/collections`);
-    const response = await api.get('/registry/collections');
-    console.log('API: Collections response:', response.data);
+  // Plugins
+  async getPlugins(): Promise<Plugin[]> {
+    console.log('API: Getting plugins from', `${API_BASE_URL}/plugins`);
+    const response = await api.get('/plugins');
+    console.log('API: Plugins response:', response.data);
     return response.data;
   },
 
-  async getCodeCollection(id: number): Promise<CodeCollection> {
-    const response = await api.get(`/registry/collections/${id}`);
+  async getPlugin(id: number): Promise<Plugin> {
+    const response = await api.get(`/plugins/${id}`);
     return response.data;
   },
 
-  async getCodeCollectionBySlug(slug: string): Promise<CodeCollection> {
-    console.log('API: Getting collection by slug', `${API_BASE_URL}/registry/collections/${slug}`);
-    const response = await api.get(`/registry/collections/${slug}`);
-    console.log('API: Collection response:', response.data);
+  async getPluginBySlug(slug: string): Promise<Plugin> {
+    console.log('API: Getting plugin by slug', `${API_BASE_URL}/plugins/${slug}`);
+    const response = await api.get(`/plugins/${slug}`);
+    console.log('API: Plugin response:', response.data);
     return response.data;
+  },
+
+  // Deprecated Plugin aliases (the CodeCollection layer was renamed to
+  // Plugin). Each alias is removed in a later release.
+  /** @deprecated Use `getPlugins`. Removed in a later release. */
+  async getCodeCollections(): Promise<Plugin[]> {
+    return this.getPlugins();
+  },
+
+  /** @deprecated Use `getPlugin`. Removed in a later release. */
+  async getCodeCollection(id: number): Promise<Plugin> {
+    return this.getPlugin(id);
+  },
+
+  /** @deprecated Use `getPluginBySlug`. Removed in a later release. */
+  async getCodeCollectionBySlug(slug: string): Promise<Plugin> {
+    return this.getPluginBySlug(slug);
   },
 
   // CodeBundles
   async getCodeBundles(params?: {
     skip?: number;
     limit?: number;
+    plugin_id?: number;
+    /** @deprecated Legacy alias for `plugin_id`. Removed in a later release. */
     collection_id?: number;
     search?: string;
     tags?: string;
@@ -417,8 +489,16 @@ export const apiService = {
     has_auto_discovery?: boolean;
     sort_by?: string;
   }): Promise<{codebundles: CodeBundle[], total_count: number, pagination: {limit: number, offset: number, has_more: boolean}}> {
-    console.log('API: Getting codebundles from', `${API_BASE_URL}/codebundles`, 'with params:', params);
-    const response = await api.get('/codebundles', { params });
+    // Send the canonical `plugin_id`; fall back to the legacy `collection_id`.
+    const { collection_id, ...rest } = params || {};
+    const requestParams = {
+      ...rest,
+      ...((params?.plugin_id ?? collection_id) != null
+        ? { plugin_id: params?.plugin_id ?? collection_id }
+        : {}),
+    };
+    console.log('API: Getting codebundles from', `${API_BASE_URL}/codebundles`, 'with params:', requestParams);
+    const response = await api.get('/codebundles', { params: requestParams });
     console.log('API: Codebundles response:', response.data);
     return response.data;
   },
@@ -428,17 +508,24 @@ export const apiService = {
     return response.data;
   },
 
-  async getCodeBundleBySlug(collectionSlug: string, codebundleSlug: string): Promise<CodeBundle> {
-    console.log('API: Getting codebundle by slug', `${API_BASE_URL}/collections/${collectionSlug}/codebundles/${codebundleSlug}`);
-    const response = await api.get(`/collections/${collectionSlug}/codebundles/${codebundleSlug}`);
-    console.log('API: Codebundle response:', response.data);
+  async getSkillBySlug(pluginSlug: string, skillSlug: string): Promise<CodeBundle> {
+    console.log('API: Getting skill by slug', `${API_BASE_URL}/plugins/${pluginSlug}/skills/${skillSlug}`);
+    const response = await api.get(`/plugins/${pluginSlug}/skills/${skillSlug}`);
+    console.log('API: Skill response:', response.data);
     return response.data;
+  },
+
+  /** @deprecated Use `getSkillBySlug`. Removed in a later release. */
+  async getCodeBundleBySlug(collectionSlug: string, codebundleSlug: string): Promise<CodeBundle> {
+    return this.getSkillBySlug(collectionSlug, codebundleSlug);
   },
 
   // Tasks
   async getAllTasks(params?: {
     support_tags?: string[];
     search?: string;
+    plugin_slug?: string;
+    /** @deprecated Legacy alias for `plugin_slug`. Removed in a later release. */
     collection_slug?: string;
     limit?: number;
     offset?: number;
@@ -449,7 +536,9 @@ export const apiService = {
       searchParams.append('support_tags', params.support_tags.join(','));
     }
     if (params?.search) searchParams.append('search', params.search);
-    if (params?.collection_slug) searchParams.append('collection_slug', params.collection_slug);
+    // Send the canonical `plugin_slug`; fall back to the legacy `collection_slug`.
+    const pluginSlug = params?.plugin_slug ?? params?.collection_slug;
+    if (pluginSlug) searchParams.append('plugin_slug', pluginSlug);
     if (params?.limit) searchParams.append('limit', params.limit.toString());
     if (params?.offset) searchParams.append('offset', params.offset.toString());
     
@@ -501,41 +590,67 @@ export const apiService = {
   // For task observability use /api/v1/task-management/tasks/{running,history}.
 
   // Admin CRUD endpoints
-  async getCollections(token: string, includeInactive: boolean = false) {
-    const response = await api.get('/admin/collections', {
+  async getAdminPlugins(token: string, includeInactive: boolean = false) {
+    const response = await api.get('/admin/plugins', {
       params: { include_inactive: includeInactive },
       headers: { Authorization: `Bearer ${token}` }
     });
     return response.data;
   },
 
-  async getCollection(token: string, collectionId: number) {
-    const response = await api.get(`/admin/collections/${collectionId}`, {
+  async getAdminPlugin(token: string, pluginId: number) {
+    const response = await api.get(`/admin/plugins/${pluginId}`, {
       headers: { Authorization: `Bearer ${token}` }
     });
     return response.data;
   },
 
-  async createCollection(token: string, collectionData: any) {
-    const response = await api.post('/admin/collections', collectionData, {
+  async createAdminPlugin(token: string, pluginData: any) {
+    const response = await api.post('/admin/plugins', pluginData, {
       headers: { Authorization: `Bearer ${token}` }
     });
     return response.data;
   },
 
-  async updateCollection(token: string, collectionId: number, collectionData: any) {
-    const response = await api.put(`/admin/collections/${collectionId}`, collectionData, {
+  async updateAdminPlugin(token: string, pluginId: number, pluginData: any) {
+    const response = await api.put(`/admin/plugins/${pluginId}`, pluginData, {
       headers: { Authorization: `Bearer ${token}` }
     });
     return response.data;
   },
 
-  async deleteCollection(token: string, collectionId: number, hardDelete: boolean = false) {
-    const response = await api.delete(`/admin/collections/${collectionId}`, {
+  async deleteAdminPlugin(token: string, pluginId: number, hardDelete: boolean = false) {
+    const response = await api.delete(`/admin/plugins/${pluginId}`, {
       params: { hard_delete: hardDelete },
       headers: { Authorization: `Bearer ${token}` }
     });
     return response.data;
+  },
+
+  // Deprecated Plugin aliases. Each is removed in a later release.
+  /** @deprecated Use `getAdminPlugins`. Removed in a later release. */
+  async getCollections(token: string, includeInactive: boolean = false) {
+    return this.getAdminPlugins(token, includeInactive);
+  },
+
+  /** @deprecated Use `getAdminPlugin`. Removed in a later release. */
+  async getCollection(token: string, collectionId: number) {
+    return this.getAdminPlugin(token, collectionId);
+  },
+
+  /** @deprecated Use `createAdminPlugin`. Removed in a later release. */
+  async createCollection(token: string, collectionData: any) {
+    return this.createAdminPlugin(token, collectionData);
+  },
+
+  /** @deprecated Use `updateAdminPlugin`. Removed in a later release. */
+  async updateCollection(token: string, collectionId: number, collectionData: any) {
+    return this.updateAdminPlugin(token, collectionId, collectionData);
+  },
+
+  /** @deprecated Use `deleteAdminPlugin`. Removed in a later release. */
+  async deleteCollection(token: string, collectionId: number, hardDelete: boolean = false) {
+    return this.deleteAdminPlugin(token, collectionId, hardDelete);
   },
 
   async getAdminMetrics(token: string, days: number = 7) {
@@ -558,19 +673,28 @@ export const apiService = {
   },
 
   async getInventoryCodebundles(token: string, params: any = {}) {
+    // Send the canonical `plugin_slug`; fall back to the legacy `collection_slug`.
+    const { collection_slug, ...rest } = params || {};
+    const pluginSlug = params?.plugin_slug ?? collection_slug;
+    const requestParams = pluginSlug ? { ...rest, plugin_slug: pluginSlug } : rest;
     const response = await api.get('/admin/inventory/codebundles', {
+      headers: { Authorization: `Bearer ${token}` },
+      params: requestParams
+    });
+    return response.data;
+  },
+
+  async getInventoryPlugins(token: string, params: any = {}) {
+    const response = await api.get('/admin/inventory/plugins', {
       headers: { Authorization: `Bearer ${token}` },
       params
     });
     return response.data;
   },
 
+  /** @deprecated Use `getInventoryPlugins`. Removed in a later release. */
   async getInventoryCollections(token: string, params: any = {}) {
-    const response = await api.get('/admin/inventory/collections', {
-      headers: { Authorization: `Bearer ${token}` },
-      params
-    });
-    return response.data;
+    return this.getInventoryPlugins(token, params);
   },
 
   async getInventoryCodebundle(token: string, codebundleId: number) {
@@ -580,19 +704,19 @@ export const apiService = {
     return response.data;
   },
 
-  // CodeCollection Image Catalog (PAPI-facing, public/unauthenticated).
-  // These mirror app/routers/cc_catalog.py — read-only views of what
-  // the image-sync task has discovered in each CC's OCI registry.
+  // Plugin Image Catalog (PAPI-facing, public/unauthenticated).
+  // These mirror app/routers/plugin_catalog.py — read-only views of what
+  // the image-sync task has discovered in each Plugin's OCI registry.
   async getCatalogList(params: {
     visibility?: 'public' | 'hidden';
     only_with_image?: boolean;
   } = {}) {
-    const response = await api.get('/catalog/codecollections', { params });
+    const response = await api.get('/catalog/plugins', { params });
     return response.data;
   },
 
   async getCatalogDetail(slug: string) {
-    const response = await api.get(`/catalog/codecollections/${slug}`);
+    const response = await api.get(`/catalog/plugins/${slug}`);
     return response.data;
   },
 
@@ -604,11 +728,16 @@ export const apiService = {
     return response.data;
   },
 
-  async triggerSyncCollectionVersions(token: string, collectionId: number) {
-    const response = await api.post(`/admin/sync-collection-versions/${collectionId}`, {}, {
+  async triggerSyncPluginVersions(token: string, pluginId: number) {
+    const response = await api.post(`/admin/sync-collection-versions/${pluginId}`, {}, {
       headers: { Authorization: `Bearer ${token}` }
     });
     return response.data;
+  },
+
+  /** @deprecated Use `triggerSyncPluginVersions`. Removed in a later release. */
+  async triggerSyncCollectionVersions(token: string, collectionId: number) {
+    return this.triggerSyncPluginVersions(token, collectionId);
   },
 
   async getVersionsStatus(token: string) {
@@ -619,69 +748,96 @@ export const apiService = {
   },
 
   // Version endpoints
-  async getCollectionVersions(
-    collectionSlug: string, 
+  async getPluginVersions(
+    pluginSlug: string, 
     includeInactive: boolean = false
-  ): Promise<CodeCollectionVersion[]> {
-    console.log('API: Getting versions for collection', collectionSlug);
+  ): Promise<PluginVersion[]> {
+    console.log('API: Getting versions for plugin', pluginSlug);
     const params = new URLSearchParams();
     if (includeInactive) params.append('include_inactive', 'true');
     
-    const response = await api.get(`/registry/collections/${collectionSlug}/versions?${params.toString()}`);
+    const response = await api.get(`/plugins/${pluginSlug}/versions?${params.toString()}`);
     console.log('API: Versions response:', response.data);
     return response.data;
   },
 
-  async getVersionByName(
+  /** @deprecated Use `getPluginVersions`. Removed in a later release. */
+  async getCollectionVersions(
     collectionSlug: string, 
+    includeInactive: boolean = false
+  ): Promise<PluginVersion[]> {
+    return this.getPluginVersions(collectionSlug, includeInactive);
+  },
+
+  async getVersionByName(
+    pluginSlug: string, 
     versionName: string
-  ): Promise<CodeCollectionVersion> {
-    console.log('API: Getting version by name', collectionSlug, versionName);
+  ): Promise<PluginVersion> {
+    console.log('API: Getting version by name', pluginSlug, versionName);
     
-    const response = await api.get(`/registry/collections/${collectionSlug}/versions/${versionName}`);
+    const response = await api.get(`/plugins/${pluginSlug}/versions/${versionName}`);
     console.log('API: Version response:', response.data);
     return response.data;
   },
 
   async getLatestVersion(
-    collectionSlug: string, 
+    pluginSlug: string, 
     versionType?: string
-  ): Promise<CodeCollectionVersion> {
-    console.log('API: Getting latest version for collection', collectionSlug);
+  ): Promise<PluginVersion> {
+    console.log('API: Getting latest version for plugin', pluginSlug);
     const params = new URLSearchParams();
     if (versionType) params.append('version_type', versionType);
     
-    const response = await api.get(`/registry/collections/${collectionSlug}/latest-version?${params.toString()}`);
+    const response = await api.get(`/plugins/${pluginSlug}/latest-version?${params.toString()}`);
     console.log('API: Latest version response:', response.data);
     return response.data;
   },
 
-  async getCollectionsWithVersions(
+  async getPluginsWithVersions(
     includeInactive: boolean = false
-  ): Promise<CodeCollection[]> {
-    console.log('API: Getting collections with versions');
+  ): Promise<Plugin[]> {
+    console.log('API: Getting plugins with versions');
     const params = new URLSearchParams();
     if (includeInactive) params.append('include_inactive', 'true');
     
+    // No canonical `/plugins/...-with-versions` path exists yet, so this
+    // still uses the legacy `/registry/collections-with-versions` endpoint.
     const response = await api.get(`/registry/collections-with-versions?${params.toString()}`);
-    console.log('API: Collections with versions response:', response.data);
+    console.log('API: Plugins with versions response:', response.data);
     return response.data;
   },
 
+  /** @deprecated Use `getPluginsWithVersions`. Removed in a later release. */
+  async getCollectionsWithVersions(
+    includeInactive: boolean = false
+  ): Promise<Plugin[]> {
+    return this.getPluginsWithVersions(includeInactive);
+  },
+
+  async getVersionSkills(
+    pluginSlug: string, 
+    versionName: string,
+    limit?: number,
+    offset?: number
+  ): Promise<{version: PluginVersion, codebundles: VersionSkill[]}> {
+    console.log('API: Getting skills for version', pluginSlug, versionName);
+    const params = new URLSearchParams();
+    if (limit) params.append('limit', limit.toString());
+    if (offset) params.append('offset', offset.toString());
+    
+    const response = await api.get(`/plugins/${pluginSlug}/versions/${versionName}/skills?${params.toString()}`);
+    console.log('API: Version skills response:', response.data);
+    return response.data;
+  },
+
+  /** @deprecated Use `getVersionSkills`. Removed in a later release. */
   async getVersionCodebundles(
     collectionSlug: string, 
     versionName: string,
     limit?: number,
     offset?: number
-  ): Promise<{version: CodeCollectionVersion, codebundles: VersionCodebundle[]}> {
-    console.log('API: Getting codebundles for version', collectionSlug, versionName);
-    const params = new URLSearchParams();
-    if (limit) params.append('limit', limit.toString());
-    if (offset) params.append('offset', offset.toString());
-    
-    const response = await api.get(`/registry/collections/${collectionSlug}/versions/${versionName}/codebundles?${params.toString()}`);
-    console.log('API: Version codebundles response:', response.data);
-    return response.data;
+  ): Promise<{version: PluginVersion, codebundles: VersionSkill[]}> {
+    return this.getVersionSkills(collectionSlug, versionName, limit, offset);
   },
 
   // Task Management endpoints
@@ -885,6 +1041,12 @@ export interface ChatResponse {
     id: number;
     codebundle_name: string;
     codebundle_slug: string;
+    plugin_name?: string;
+    plugin_slug?: string;
+    /**
+     * @deprecated Legacy keys returned by older backend builds. Read the
+     * `plugin_*` keys first and fall back to these. Removed in a later release.
+     */
     collection_name: string;
     collection_slug: string;
     description: string;
@@ -969,7 +1131,7 @@ export const chatApi = {
       relevant_codebundles: response.data.relevant_tasks.map((task: any) => ({
         name: task.codebundle_name,
         description: task.description,
-        collection: task.collection_name,
+        collection: task.plugin_name ?? task.collection_name,
         support_tags: task.support_tags || [],
         // Preserve these fields for proper display
         relevance_score: task.relevance_score,
@@ -1012,6 +1174,8 @@ export const chatApi = {
 export interface IntakeSearchMatch {
   display_name: string;
   slug: string;
+  plugin_slug?: string;
+  /** @deprecated Legacy alias for `plugin_slug`. Removed in a later release. */
   collection_slug: string;
   platform: string;
   description: string;

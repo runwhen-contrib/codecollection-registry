@@ -13,11 +13,11 @@ The registry uses **two parallel vocabularies**:
 | (no internal equivalent — runtime only) | **Runtime Skill** (instantiation of a Skill inside a workspace, with vars/secrets resolved) |
 | `SLI` (`type: "SLI"`) | **Monitor** — Task that runs on a schedule, emits 0–1 numeric value |
 | `TaskSet` (`type: "TaskSet"`) | **Runbook** — Task that runs on demand, emits structured findings |
-| `CodeCollection` | **Plugin** |
+| `Plugin` (`plugins` table, `plugin_id`, `/api/v1/plugins*`) | **Plugin** — git-repo-level grouping of Skills. `CodeCollection` / `codecollections` / `codecollection_id` / `/api/v1/registry/collections*` are kept as aliases for one release. |
 
 A workspace **renders** a Skill into a runtime Skill at runtime (vars + secrets substituted in). The registry only ever stores registry-side Skills; runtime Skills only exist inside workspaces.
 
-Use the **new vocabulary** in all user-facing surfaces (UI, MCP markdown output, chat replies, docs). Leave internal identifiers (DB columns, JSON `type` enums, MCP tool function names like `find_codebundle`, API paths like `/api/v1/codebundles`) as-is for backward compatibility. Canonical mapping table and "where each vocabulary applies" matrix live in [`cc-registry-v2/AGENTS.md`](cc-registry-v2/AGENTS.md#terminology).
+Use the **new vocabulary** in all user-facing surfaces (UI, MCP markdown output, chat replies, docs). For the **Plugin layer**, the canonical internal names are now `Plugin`, the `plugins` / `plugin_versions` / `plugin_metrics` / `vector_plugins` tables, `plugin_id`, and the `/api/v1/plugins*` paths; the old `codecollection*` names still resolve as deprecated aliases for one release. For the remaining layers, leave internal identifiers (JSON `type` enums, MCP tool function names like `find_codebundle`, API paths like `/api/v1/codebundles`) as-is for backward compatibility. Canonical mapping table and "where each vocabulary applies" matrix live in [`cc-registry-v2/AGENTS.md`](cc-registry-v2/AGENTS.md#terminology).
 
 ---
 
@@ -177,7 +177,18 @@ Refer to these docs for:
   - `AI_SERVICE_PROVIDER=azure-openai`
   - `AI_ENHANCEMENT_ENABLED=true`
   - `AZURE_OPENAI_*` - Azure OpenAI credentials
+  - `PLUGIN_SOURCES_FILE` - path to the plugin-sources config (default `/app/plugins.yaml`)
 - **Loading:** Add to `env_file` in `docker-compose.yml` for worker/scheduler
+
+### Plugin Sources (`plugins.yaml`)
+- Repo-root `plugins.yaml` declares `plugin_sources:` — one entry per git
+  repository that holds V13 plugins.
+- `discover: auto` registers every `plugins/*/plugin.yaml` in the repo;
+  `overrides:` (keyed by plugin slug) adjusts a single plugin (visibility,
+  name, description, image, pinned ref). Image refs are derived from the
+  runtimes the plugin's skills declare unless explicitly set.
+- The legacy `codecollections.yaml` / `codecollections:` key is still read
+  for one release. Loader: `cc-registry-v2/backend/app/core/plugin_sources.py`.
 
 ---
 

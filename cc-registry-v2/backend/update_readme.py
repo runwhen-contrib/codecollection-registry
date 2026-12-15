@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, '/app')
 
 from app.core.database import SessionLocal
-from app.models import Codebundle, CodeCollection
+from app.models import Codebundle, Plugin
 
 # Path to MCP cloned repos (mounted from docker-compose)
 MCP_REPOS_PATH = Path('/mcp-repos')
@@ -62,7 +62,7 @@ def main():
     
     try:
         # Get all collections
-        collections = db.query(CodeCollection).filter(CodeCollection.is_active == True).all()
+        collections = db.query(Plugin).filter(Plugin.is_active == True).all()
         
         updated_count = 0
         readme_found = 0
@@ -81,7 +81,7 @@ def main():
             
             # Get codebundles for this collection
             codebundles = db.query(Codebundle).filter(
-                Codebundle.codecollection_id == collection.id,
+                Codebundle.plugin_id == collection.id,
                 Codebundle.is_active == True
             ).all()
             

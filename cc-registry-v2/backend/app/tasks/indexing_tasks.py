@@ -20,17 +20,17 @@ logger = logging.getLogger(__name__)
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _rows_to_dicts(rows, collection_slug_map: Dict[int, str]) -> List[Dict[str, Any]]:
+def _rows_to_dicts(rows, plugin_slug_map: Dict[int, str]) -> List[Dict[str, Any]]:
     """Convert SQLAlchemy Codebundle rows to plain dicts for the vector service.
 
-    Codebundles whose ``codecollection_id`` doesn't resolve to an active
+    Codebundles whose ``plugin_id`` doesn't resolve to an active
     collection slug are skipped — they're orphaned rows that would produce
     non-unique vector IDs (e.g. ``/<slug>``).
     """
     results = []
     skipped = 0
     for cb in rows:
-        coll_slug = collection_slug_map.get(cb.codecollection_id)
+        coll_slug = plugin_slug_map.get(cb.plugin_id)
         if not coll_slug:
             skipped += 1
             continue
@@ -77,11 +77,11 @@ def index_codebundles_task(self) -> Dict[str, Any]:
 
         db = SessionLocal()
         try:
-            from app.models.code_collection import CodeCollection
+            from app.models.plugin import Plugin
             from app.models.codebundle import Codebundle
 
-            collections = db.query(CodeCollection).filter(CodeCollection.is_active == True).all()
-            slug_map = {c.id: c.slug for c in collections}
+            plugins = db.query(Plugin).filter(Plugin.is_active == True).all()
+            slug_map = {c.id: c.slug for c in plugins}
 
             codebundles = db.query(Codebundle).filter(Codebundle.is_active == True).all()
             cb_dicts = _rows_to_dicts(codebundles, slug_map)
@@ -114,7 +114,7 @@ def index_codebundles_task(self) -> Dict[str, Any]:
         # --- Codecollection embeddings ---
         db2 = SessionLocal()
         try:
-            cc_rows = db2.query(CodeCollection).filter(CodeCollection.is_active == True).all()
+            cc_rows = db2.query(Plugin).filter(Plugin.is_active == True).all()
             cc_dicts = [
                 {"slug": c.slug, "name": c.name, "description": c.description,
                  "git_url": c.git_url, "owner": c.owner}

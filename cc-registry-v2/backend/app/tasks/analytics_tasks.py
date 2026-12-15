@@ -38,7 +38,7 @@ from typing import Dict, Set
 from app.tasks.celery_app import celery_app
 from app.core.database import SessionLocal
 from app.core.visibility import PUBLIC_VISIBILITY
-from app.models import CodeCollection, Codebundle, TaskGrowthMetric
+from app.models import Plugin, Codebundle, TaskGrowthMetric
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +180,7 @@ def compute_task_growth_analytics(self):
          historical pre-window total. Store in `task_growth_metrics`.
 
     Excludes:
-      - CodeCollections with `visibility = 'hidden'` (PAPI-only entries
+      - Plugins with `visibility = 'hidden'` (PAPI-only entries
         like internal/private codecollections — they must never feed any
         public-audience surface, including this chart).
       - Inactive codecollections / inactive codebundles.
@@ -200,11 +200,11 @@ def compute_task_growth_analytics(self):
         # registry analytics. See app.core.visibility for context.
         codebundles = (
             db.query(Codebundle)
-            .join(CodeCollection)
+            .join(Plugin)
             .filter(
                 Codebundle.is_active.is_(True),
-                CodeCollection.is_active.is_(True),
-                CodeCollection.visibility == PUBLIC_VISIBILITY,
+                Plugin.is_active.is_(True),
+                Plugin.visibility == PUBLIC_VISIBILITY,
             )
             .all()
         )
@@ -215,11 +215,11 @@ def compute_task_growth_analytics(self):
         )
 
         # Group by collection so each repo is cloned exactly once.
-        collections_map: Dict[int, Dict] = {}
+        plugins_map: Dict[int, Dict] = {}
         for cb in codebundles:
-            entry = collections_map.setdefault(
-                cb.codecollection_id,
-                {"collection": cb.codecollection, "codebundles": []},
+            entry = plugins_map.setdefault(
+                cb.plugin_id,
+                {"collection": cb.plugin, "codebundles": []},
             )
             entry["codebundles"].append(cb)
 
@@ -235,16 +235,16 @@ def compute_task_growth_analytics(self):
             # monorepo, so six collections must not trigger six clones.
             clone_cache: Dict[tuple, bool] = {}
 
-            for coll_id, data in collections_map.items():
-                collection: CodeCollection = data["collection"]
+            for coll_id, data in plugins_map.items():
+                plugin: Plugin = data["collection"]
                 bundles = data["codebundles"]
-                ref = collection.git_ref or "main"
-                cache_key = (collection.git_url, ref)
+                ref = plugin.git_ref or "main"
+                cache_key = (plugin.git_url, ref)
                 repo_path = os.path.join(tmp_dir, f"repo-{abs(hash(cache_key))}")
 
                 if cache_key not in clone_cache:
                     logger.info(
-                        f"Cloning {collection.git_url} (ref={ref}) to attribute task introductions"
+                        f"Cloning {plugin.git_url} (ref={ref}) to attribute task introductions"
                     )
                     clone = subprocess.run(
                         [
@@ -255,7 +255,7 @@ def compute_task_growth_analytics(self):
                             "--filter=blob:none",
                             "--branch",
                             ref,
-                            collection.git_url,
+                            plugin.git_url,
                             repo_path,
                         ],
                         capture_output=True,
@@ -265,7 +265,7 @@ def compute_task_growth_analytics(self):
                     clone_cache[cache_key] = clone.returncode == 0
                     if clone.returncode != 0:
                         logger.warning(
-                            f"Clone failed for {collection.slug}: "
+                            f"Clone failed for {plugin.slug}: "
                             f"{(clone.stderr or '').strip()[:200]}"
                         )
 
@@ -412,7 +412,7 @@ def compute_task_growth_analytics(self):
             codebundles_analyzed=len(codebundles),
             notes=(
                 f"Per-task git attribution across {len(codebundles)} codebundles "
-                f"in {len(collections_map)} public codecollections; "
+                f"in {len(plugins_map)} public codecollections; "
                 f"{per_name_attributed} names dated from git, "
                 f"{per_name_fallback} fell back to codebundle.created_at "
                 f"({attributed_pct}% git-attributed)"

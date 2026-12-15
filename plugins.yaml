@@ -1,0 +1,41 @@
+# ----------------------------------------------------------------------
+# Registry plugin sources.
+#
+# A source is a git repository that holds one or more V13 plugins. With
+# `discover: auto` every directory under `plugins/` that contains a
+# `plugin.yaml` becomes a Plugin in the registry. Only plugins that need to
+# differ from what the repository says (hidden, renamed, pinned ref, a
+# different image) need an entry under `overrides:`.
+#
+# Source fields:
+#   name, git_url, git_ref        - required
+#   owner, owner_icon, owner_email - applied to discovered plugins
+#   discover                      - `auto` (walk plugins/*/plugin.yaml) or
+#                                   omit to only use the explicit list
+#   visibility                    - default visibility for discovered plugins
+#   overrides                     - per-plugin overrides, keyed by plugin slug
+#   plugins                       - explicit single-plugin entries; when a repo
+#                                   holds exactly one plugin and no `plugins/`
+#                                   directory. An explicit entry always wins.
+#
+# Plugin override fields (any subset):
+#   name, description, visibility, git_ref, plugin_path,
+#   image_source, image_registry, default_ref
+# ----------------------------------------------------------------------
+plugin_sources:
+  - name: RunWhen Plugins
+    git_url: https://github.com/runwhen-contrib/runwhen-plugins
+    git_ref: main
+    owner: RunWhen
+    owner_icon: https://assets-global.website-files.com/64f9646ad0f39e9ee5c116c4/659f80c7391d64a0ec2a840e_icon_rw-platform.svg
+    owner_email: shea.stewart@runwhen.com
+    discover: auto
+    visibility: public
+    overrides:
+      core:
+        visibility: hidden
+        description: Workspace triage agent template for evidence-backed investigations
+      plugin-tools:
+        visibility: hidden
+      misc:
+        visibility: hidden

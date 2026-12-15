@@ -31,6 +31,21 @@ _STOP_WORDS = frozenset({
 })
 
 
+def _plugin_slug(cb: Dict[str, Any]) -> str:
+    """
+    Plugin slug for a Skill item.
+
+    Prefers the canonical `plugin_slug` key and the nested `plugin` object,
+    falling back to the legacy `collection_slug` / `codecollection` keys that
+    older backend builds still return. The legacy read is removed in a later
+    release.
+    """
+    plugin = cb.get('plugin') or cb.get('codecollection')
+    if isinstance(plugin, dict) and plugin.get('slug'):
+        return plugin['slug']
+    return cb.get('plugin_slug') or cb.get('collection_slug') or 'N/A'
+
+
 def _extract_search_keywords(query: str) -> str:
     """
     Extract meaningful keywords from a natural language query.
@@ -112,7 +127,7 @@ class FindCodeBundleTool(BaseTool):
             results = await self._client.search_codebundles(
                 search=search_terms,
                 platform=platform,
-                collection_slug=collection,
+                plugin_slug=collection,
                 max_results=max_results,
             )
         except Exception as e:
@@ -126,7 +141,7 @@ class FindCodeBundleTool(BaseTool):
                 try:
                     results = await self._client.search_codebundles(
                         search=search_terms,
-                        collection_slug=collection,
+                        plugin_slug=collection,
                         max_results=max_results,
                     )
                 except Exception:
@@ -167,9 +182,8 @@ class FindCodeBundleTool(BaseTool):
             
             output += f"## {i}. **{display_name}**\n\n"
             
-            coll = cb.get('codecollection', {})
-            collection_slug = coll.get('slug') if isinstance(coll, dict) else cb.get('collection_slug', 'N/A')
-            output += f"**Plugin:** {collection_slug}\n\n"
+            plugin_slug = _plugin_slug(cb)
+            output += f"**Plugin:** {plugin_slug}\n\n"
             output += f"**Platform:** {cb.get('platform', cb.get('discovery_platform', 'N/A'))}\n\n"
             
             description = cb.get('description') or cb.get('doc') or ''
@@ -202,7 +216,7 @@ class FindCodeBundleTool(BaseTool):
             
             # Source link for the markdown parser
             slug = cb.get('slug', '')
-            output += f"**Source:** [{collection_slug}/skills/{slug}](/plugins/{collection_slug}/skills/{slug})\n\n"
+            output += f"**Source:** [{plugin_slug}/skills/{slug}](/plugins/{plugin_slug}/skills/{slug})\n\n"
             if cb.get('runbook_source_url'):
                 output += f"**GitHub:** [{cb['runbook_source_url']}]({cb['runbook_source_url']})\n\n"
             
@@ -249,7 +263,7 @@ class ListCodeBundlesTool(BaseTool):
         """List Skills from the Registry API."""
         try:
             codebundles = await self._client.search_codebundles(
-                collection_slug=collection_slug,
+                plugin_slug=collection_slug,
                 max_results=200,
             )
         except Exception as e:
@@ -260,17 +274,17 @@ class ListCodeBundlesTool(BaseTool):
             return json.dumps({"codebundles": codebundles, "count": len(codebundles)}, indent=2, default=str)
         
         if format == "summary":
-            by_collection = {}
+            by_plugin = {}
             for cb in codebundles:
-                coll = cb.get('collection_slug', cb.get('codecollection', {}).get('slug', 'unknown'))
-                if coll not in by_collection:
-                    by_collection[coll] = []
-                by_collection[coll].append(cb)
+                plugin_slug = _plugin_slug(cb)
+                if plugin_slug not in by_plugin:
+                    by_plugin[plugin_slug] = []
+                by_plugin[plugin_slug].append(cb)
             
             output = f"# Skill Summary\n\n"
-            output += f"Total: {len(codebundles)} Skills in {len(by_collection)} Plugins\n\n"
-            for coll, cbs in sorted(by_collection.items()):
-                output += f"## {coll} ({len(cbs)} Skills)\n\n"
+            output += f"Total: {len(codebundles)} Skills in {len(by_plugin)} Plugins\n\n"
+            for plugin_slug, cbs in sorted(by_plugin.items()):
+                output += f"## {plugin_slug} ({len(cbs)} Skills)\n\n"
             return output
         
         # Markdown format
@@ -278,7 +292,7 @@ class ListCodeBundlesTool(BaseTool):
         for cb in codebundles[:50]:
             display_name = cb.get('display_name') or cb.get('name') or cb.get('slug')
             output += f"### **{display_name}**\n"
-            output += f"- Plugin: {cb.get('collection_slug', cb.get('codecollection', {}).get('slug', 'N/A'))}\n"
+            output += f"- Plugin: {_plugin_slug(cb)}\n"
             output += f"- Platform: {cb.get('platform', cb.get('discovery_platform', 'Unknown'))}\n"
             desc = cb.get('description') or cb.get('doc') or ''
             if desc:
@@ -361,7 +375,7 @@ class SearchCodeBundlesTool(BaseTool):
         for i, cb in enumerate(results, 1):
             display_name = cb.get('display_name') or cb.get('name') or cb.get('slug')
             output += f"## {i}. **{display_name}**\n\n"
-            output += f"**Plugin:** {cb.get('collection_slug', cb.get('codecollection', {}).get('slug', 'N/A'))}\n"
+            output += f"**Plugin:** {_plugin_slug(cb)}\n"
             output += f"**Platform:** {cb.get('platform', cb.get('discovery_platform', 'Unknown'))}\n"
             desc = cb.get('description') or cb.get('doc') or ''
             if desc:
@@ -435,7 +449,7 @@ class GetCodeBundleDetailsTool(BaseTool):
         display_name = cb.get('display_name') or cb.get('name') or cb.get('slug')
         output = f"# **{display_name}**\n\n"
         output += f"**Slug:** {cb.get('slug')}\n\n"
-        output += f"**Plugin:** {cb.get('collection_slug', cb.get('codecollection', {}).get('slug', 'N/A'))}\n\n"
+        output += f"**Plugin:** {_plugin_slug(cb)}\n\n"
         output += f"**Platform:** {cb.get('platform', cb.get('discovery_platform', 'Unknown'))}\n\n"
         
         if cb.get('author'):

@@ -1,6 +1,10 @@
 """
-Admin CRUD operations for CodeCollections
+Admin CRUD operations for Plugins
 Database is the source of truth - no YAML dependency
+
+Canonical paths are under `/api/v1/admin/plugins`; the legacy
+`/api/v1/admin/collections` paths are kept as deprecated aliases (a
+`Deprecation: true` header is set in `app.main` for the legacy paths).
 """
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -10,7 +14,7 @@ from datetime import datetime, timedelta
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.models import CodeCollection, Codebundle, CodeCollectionMetrics, SystemMetrics
+from app.models import Plugin, Codebundle, PluginMetrics, SystemMetrics
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 # Simple token-based auth for now
@@ -26,7 +30,7 @@ router = APIRouter(prefix="/api/v1/admin", tags=["admin-crud"])
 
 
 # Pydantic models
-class CodeCollectionCreate(BaseModel):
+class PluginCreate(BaseModel):
     name: str
     slug: str
     git_url: str
@@ -38,7 +42,7 @@ class CodeCollectionCreate(BaseModel):
     is_active: bool = True
 
 
-class CodeCollectionUpdate(BaseModel):
+class PluginUpdate(BaseModel):
     name: Optional[str] = None
     git_url: Optional[str] = None
     description: Optional[str] = None
@@ -49,7 +53,7 @@ class CodeCollectionUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
-class CodeCollectionResponse(BaseModel):
+class PluginResponse(BaseModel):
     id: int
     name: str
     slug: str
@@ -77,219 +81,234 @@ class MetricsResponse(BaseModel):
         from_attributes = True
 
 
-@router.get("/collections", response_model=List[CodeCollectionResponse])
-async def get_all_collections(
+@router.get("/plugins", response_model=List[PluginResponse])
+@router.get("/collections", response_model=List[PluginResponse])
+async def get_all_plugins(
     skip: int = 0,
     limit: int = 100,
     include_inactive: bool = False,
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Get all CodeCollections with optional filtering"""
-    query = db.query(CodeCollection)
+    """Get all Plugins with optional filtering (legacy `/collections` alias)."""
+    query = db.query(Plugin)
     
     if not include_inactive:
-        query = query.filter(CodeCollection.is_active == True)
+        query = query.filter(Plugin.is_active == True)
     
-    collections = query.offset(skip).limit(limit).all()
+    plugins = query.offset(skip).limit(limit).all()
     
     # Add codebundle counts
     result = []
-    for collection in collections:
-        collection_data = CodeCollectionResponse.from_orm(collection)
-        collection_data.codebundle_count = db.query(Codebundle).filter(
-            Codebundle.codecollection_id == collection.id,
+    for plugin in plugins:
+        plugin_data = PluginResponse.from_orm(plugin)
+        plugin_data.codebundle_count = db.query(Codebundle).filter(
+            Codebundle.plugin_id == plugin.id,
             Codebundle.is_active == True
         ).count()
-        result.append(collection_data)
+        result.append(plugin_data)
     
     return result
 
 
-@router.get("/collections/{collection_id}", response_model=CodeCollectionResponse)
-async def get_collection(
-    collection_id: int,
+@router.get("/plugins/{plugin_id}", response_model=PluginResponse)
+@router.get("/collections/{plugin_id}", response_model=PluginResponse)
+async def get_plugin(
+    plugin_id: int,
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Get a specific CodeCollection by ID"""
-    collection = db.query(CodeCollection).filter(CodeCollection.id == collection_id).first()
+    """Get a specific Plugin by ID (legacy `/collections/{id}` alias)."""
+    plugin = db.query(Plugin).filter(Plugin.id == plugin_id).first()
     
-    if not collection:
+    if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"CodeCollection with ID {collection_id} not found"
+            detail=f"Plugin with ID {plugin_id} not found"
         )
     
-    collection_data = CodeCollectionResponse.from_orm(collection)
-    collection_data.codebundle_count = db.query(Codebundle).filter(
-        Codebundle.codecollection_id == collection.id,
+    plugin_data = PluginResponse.from_orm(plugin)
+    plugin_data.codebundle_count = db.query(Codebundle).filter(
+        Codebundle.plugin_id == plugin.id,
         Codebundle.is_active == True
     ).count()
     
-    return collection_data
+    return plugin_data
 
 
-@router.post("/collections", response_model=CodeCollectionResponse)
-async def create_collection(
-    collection_data: CodeCollectionCreate,
+@router.post("/plugins", response_model=PluginResponse)
+@router.post("/collections", response_model=PluginResponse)
+async def create_plugin(
+    plugin_data: PluginCreate,
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Create a new CodeCollection"""
+    """Create a new Plugin (legacy `/collections` alias)."""
     
     # Check if slug already exists
-    existing = db.query(CodeCollection).filter(CodeCollection.slug == collection_data.slug).first()
+    existing = db.query(Plugin).filter(Plugin.slug == plugin_data.slug).first()
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"CodeCollection with slug '{collection_data.slug}' already exists"
+            detail=f"Plugin with slug '{plugin_data.slug}' already exists"
         )
     
-    # Create new collection
-    new_collection = CodeCollection(
-        name=collection_data.name,
-        slug=collection_data.slug,
-        git_url=collection_data.git_url,
-        description=collection_data.description,
-        owner=collection_data.owner,
-        owner_email=collection_data.owner_email,
-        owner_icon=collection_data.owner_icon,
-        git_ref=collection_data.git_ref,
-        is_active=collection_data.is_active
+    # Create new plugin
+    new_plugin = Plugin(
+        name=plugin_data.name,
+        slug=plugin_data.slug,
+        git_url=plugin_data.git_url,
+        description=plugin_data.description,
+        owner=plugin_data.owner,
+        owner_email=plugin_data.owner_email,
+        owner_icon=plugin_data.owner_icon,
+        git_ref=plugin_data.git_ref,
+        is_active=plugin_data.is_active
     )
     
-    db.add(new_collection)
+    db.add(new_plugin)
     db.commit()
-    db.refresh(new_collection)
+    db.refresh(new_plugin)
     
-    collection_response = CodeCollectionResponse.from_orm(new_collection)
-    collection_response.codebundle_count = 0
+    plugin_response = PluginResponse.from_orm(new_plugin)
+    plugin_response.codebundle_count = 0
     
-    return collection_response
+    return plugin_response
 
 
-@router.put("/collections/{collection_id}", response_model=CodeCollectionResponse)
-async def update_collection(
-    collection_id: int,
-    collection_data: CodeCollectionUpdate,
+@router.put("/plugins/{plugin_id}", response_model=PluginResponse)
+@router.put("/collections/{plugin_id}", response_model=PluginResponse)
+async def update_plugin(
+    plugin_id: int,
+    plugin_data: PluginUpdate,
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Update an existing CodeCollection"""
+    """Update an existing Plugin (legacy `/collections/{id}` alias)."""
     
-    collection = db.query(CodeCollection).filter(CodeCollection.id == collection_id).first()
+    plugin = db.query(Plugin).filter(Plugin.id == plugin_id).first()
     
-    if not collection:
+    if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"CodeCollection with ID {collection_id} not found"
+            detail=f"Plugin with ID {plugin_id} not found"
         )
     
     # Update fields that were provided
-    update_data = collection_data.dict(exclude_unset=True)
+    update_data = plugin_data.dict(exclude_unset=True)
     for field, value in update_data.items():
-        setattr(collection, field, value)
+        setattr(plugin, field, value)
     
-    collection.updated_at = datetime.utcnow()
+    plugin.updated_at = datetime.utcnow()
     
     db.commit()
-    db.refresh(collection)
+    db.refresh(plugin)
     
-    collection_response = CodeCollectionResponse.from_orm(collection)
-    collection_response.codebundle_count = db.query(Codebundle).filter(
-        Codebundle.codecollection_id == collection.id,
+    plugin_response = PluginResponse.from_orm(plugin)
+    plugin_response.codebundle_count = db.query(Codebundle).filter(
+        Codebundle.plugin_id == plugin.id,
         Codebundle.is_active == True
     ).count()
     
-    return collection_response
+    return plugin_response
 
 
-@router.delete("/collections/{collection_id}")
-async def delete_collection(
-    collection_id: int,
+@router.delete("/plugins/{plugin_id}")
+@router.delete("/collections/{plugin_id}")
+async def delete_plugin(
+    plugin_id: int,
     hard_delete: bool = False,
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Delete a CodeCollection (soft delete by default)"""
+    """Delete a Plugin (soft delete by default; legacy `/collections/{id}` alias)."""
     
-    collection = db.query(CodeCollection).filter(CodeCollection.id == collection_id).first()
+    plugin = db.query(Plugin).filter(Plugin.id == plugin_id).first()
     
-    if not collection:
+    if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"CodeCollection with ID {collection_id} not found"
+            detail=f"Plugin with ID {plugin_id} not found"
         )
     
     if hard_delete:
         # Hard delete - remove from database entirely
-        db.delete(collection)
-        message = f"CodeCollection '{collection.slug}' permanently deleted"
+        db.delete(plugin)
+        message = f"Plugin '{plugin.slug}' permanently deleted"
     else:
         # Soft delete - mark as inactive
-        collection.is_active = False
-        collection.updated_at = datetime.utcnow()
-        message = f"CodeCollection '{collection.slug}' deactivated"
+        plugin.is_active = False
+        plugin.updated_at = datetime.utcnow()
+        message = f"Plugin '{plugin.slug}' deactivated"
     
     db.commit()
     
-    return {"message": message, "collection_slug": collection.slug}
+    # `plugin_slug` is canonical; `collection_slug` is the legacy alias,
+    # removed in the release after this one.
+    return {
+        "message": message,
+        "plugin_slug": plugin.slug,
+        "collection_slug": plugin.slug,
+    }
 
 
-@router.post("/collections/{collection_id}/sync")
-async def trigger_collection_sync(
-    collection_id: int,
+@router.post("/plugins/{plugin_id}/sync")
+@router.post("/collections/{plugin_id}/sync")
+async def trigger_plugin_sync(
+    plugin_id: int,
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Trigger sync for a specific collection"""
+    """Trigger sync for a specific plugin (legacy `/collections/{id}/sync` alias)."""
     
-    collection = db.query(CodeCollection).filter(CodeCollection.id == collection_id).first()
+    plugin = db.query(Plugin).filter(Plugin.id == plugin_id).first()
     
-    if not collection:
+    if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"CodeCollection with ID {collection_id} not found"
+            detail=f"Plugin with ID {plugin_id} not found"
         )
     
     # Import and trigger sync task
     from app.tasks.registry_tasks import sync_single_collection_task
     
-    task = sync_single_collection_task.apply_async(args=[collection_id])
+    task = sync_single_collection_task.apply_async(args=[plugin_id])
     
     return {
-        "message": f"Sync triggered for collection '{collection.slug}'",
+        "message": f"Sync triggered for plugin '{plugin.slug}'",
         "task_id": task.id,
-        "collection_slug": collection.slug
+        "plugin_slug": plugin.slug,
+        "collection_slug": plugin.slug,
     }
 
 
-@router.post("/collections/{collection_id}/parse")
-async def trigger_collection_parse(
-    collection_id: int,
+@router.post("/plugins/{plugin_id}/parse")
+@router.post("/collections/{plugin_id}/parse")
+async def trigger_plugin_parse(
+    plugin_id: int,
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Trigger codebundle parsing for a specific collection"""
+    """Trigger codebundle parsing for a specific plugin (legacy `/collections/{id}/parse` alias)."""
     
-    collection = db.query(CodeCollection).filter(CodeCollection.id == collection_id).first()
+    plugin = db.query(Plugin).filter(Plugin.id == plugin_id).first()
     
-    if not collection:
+    if not plugin:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"CodeCollection with ID {collection_id} not found"
+            detail=f"Plugin with ID {plugin_id} not found"
         )
     
     # Import and trigger parse task
     from app.tasks.registry_tasks import parse_collection_codebundles_task
     
-    task = parse_collection_codebundles_task.apply_async(args=[collection_id])
+    task = parse_collection_codebundles_task.apply_async(args=[plugin_id])
     
     return {
-        "message": f"Parsing triggered for collection '{collection.slug}'",
+        "message": f"Parsing triggered for plugin '{plugin.slug}'",
         "task_id": task.id,
-        "collection_slug": collection.slug
+        "plugin_slug": plugin.slug,
+        "collection_slug": plugin.slug,
     }
 
 
@@ -299,11 +318,11 @@ async def get_metrics(
     db: Session = Depends(get_db),
     _: dict = Depends(verify_admin_token)
 ):
-    """Get system and collection metrics"""
+    """Get system and plugin metrics"""
     
-    # Get recent collection metrics
-    collection_metrics = db.query(CodeCollectionMetrics).filter(
-        CodeCollectionMetrics.snapshot_date >= datetime.utcnow() - timedelta(days=days)
+    # Get recent plugin metrics
+    plugin_metrics = db.query(PluginMetrics).filter(
+        PluginMetrics.snapshot_date >= datetime.utcnow() - timedelta(days=days)
     ).all()
     
     # Get recent system metrics
@@ -314,16 +333,20 @@ async def get_metrics(
     return {
         "collection_metrics": [
             {
-                "collection_id": m.codecollection_id,
+                # `plugin_id` is canonical; `collection_id` is the legacy
+                # alias, removed in the release after this one.
+                "plugin_id": m.plugin_id,
+                "collection_id": m.plugin_id,
                 "codebundle_count": m.codebundle_count,
                 "total_task_count": m.total_task_count,
                 "enhanced_codebundles": m.enhanced_codebundles,
                 "pending_enhancements": m.pending_enhancements,
                 "snapshot_date": m.snapshot_date.isoformat()
             }
-            for m in collection_metrics
+            for m in plugin_metrics
         ],
         "system_metrics": {
+            "total_plugins": system_metrics.total_collections if system_metrics else 0,
             "total_collections": system_metrics.total_collections if system_metrics else 0,
             "total_codebundles": system_metrics.total_codebundles if system_metrics else 0,
             "total_tasks": system_metrics.total_tasks if system_metrics else 0,
@@ -361,12 +384,12 @@ async def validate_yaml_seed(
     """Validate that all YAML entries exist in database by running sync"""
     
     # Use the canonical sync task to ensure YAML entries are in DB
-    from app.tasks.registry_tasks import sync_all_collections_task
+    from app.tasks.registry_tasks import sync_all_plugins_task
     
-    task = sync_all_collections_task.apply_async()
+    task = sync_all_plugins_task.apply_async()
     
     return {
-        "message": "YAML seed validation triggered (sync collections)",
+        "message": "YAML seed validation triggered (sync plugins)",
         "task_id": task.id,
         "yaml_file": yaml_file_path
     }

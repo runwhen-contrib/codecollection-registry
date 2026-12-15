@@ -1,7 +1,7 @@
 # RunWhen Skills Registry MCP Server
 
 A minimal HTTP/REST API server for querying RunWhen Skills Registry data
-(Skill Templates, Tools, CodeCollections, and documentation).
+(Skills, Tools, Plugins, and documentation).
 
 ## Quick Start
 
@@ -85,16 +85,18 @@ curl "http://localhost:8000/api/codebundles/search?query=kubernetes&max_results=
 - `GET /api/codebundles` - List all codebundles
 - `GET /api/codebundles/search` - Search codebundles
 - `GET /api/codebundles/{slug}` - Get specific codebundle
-- `GET /api/collections` - List codecollections
+- `GET /api/plugins` - List plugins (canonical)
+- `GET /api/plugins/{slug}` - Get a plugin by slug (canonical)
+- `GET /api/collections` - List plugins (deprecated alias)
 - `GET /api/libraries/search` - Search libraries
 - `GET /api/docs/requirements` - Get development requirements
 
 ## Available Tools
 
-1. **`list_codebundles`** - List all codebundles and codecollections
+1. **`list_codebundles`** - List all Skills and Plugins
 2. **`search_codebundles`** - Search for codebundles by keywords/tags
 3. **`get_codebundle_details`** - Get detailed codebundle information
-4. **`list_codecollections`** - List all codecollections
+4. **`list_plugins`** - List all Plugins (canonical). The legacy `list_codecollections` name is a deprecated alias removed in a later release.
 5. **`find_library_info`** - Find library documentation and usage
 6. **`get_development_requirements`** - Get development guides
 
@@ -102,7 +104,7 @@ curl "http://localhost:8000/api/codebundles/search?query=kubernetes&max_results=
 
 Sample data included in `data/`:
 - **8 CodeBundles** - Kubernetes, AWS, GCP, Azure examples
-- **5 CodeCollections** - RunWhen collections
+- **5 Plugins** - RunWhen plugins
 - **8 Libraries** - RW.CLI, RW.Core, etc.
 - **10 Documentation Resources** - Development guides
 
@@ -216,7 +218,7 @@ curl -X POST http://localhost:8000/tools/call \
 
 ### Data
 - `data/codebundles.json` - CodeBundle data
-- `data/codecollections.json` - CodeCollection metadata
+- `data/codecollections.json` - Plugin metadata (legacy file name)
 - `data/libraries.json` - Library documentation
 - `data/documentation_resources.json` - Dev guides
 

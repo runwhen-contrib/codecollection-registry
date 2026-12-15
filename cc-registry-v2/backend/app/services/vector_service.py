@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.database import SessionLocal
 from app.models.vector_models import (
     VectorCodebundle,
-    VectorCodecollection,
+    VectorPlugin,
     VectorDocumentation,
     VectorLibrary,
 )
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 TABLE_MAP = {
     "codebundles": VectorCodebundle,
-    "codecollections": VectorCodecollection,
+    "codecollections": VectorPlugin,
     "libraries": VectorLibrary,
     "documentation": VectorDocumentation,
 }

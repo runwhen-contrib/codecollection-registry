@@ -4,7 +4,7 @@ import { apiService } from '../services/api';
 
 const TestAPI: React.FC = () => {
   const [health, setHealth] = useState<any>(null);
-  const [collections, setCollections] = useState<any[]>([]);
+  const [plugins, setPlugins] = useState<any[]>([]);
   const [codebundles, setCodebundles] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,10 +21,10 @@ const TestAPI: React.FC = () => {
       setHealth(healthData);
       console.log('Health:', healthData);
       
-      // Test collections endpoint
-      const collectionsData = await apiService.getCodeCollections();
-      setCollections(collectionsData);
-      console.log('Collections:', collectionsData);
+      // Test plugins endpoint
+      const pluginsData = await apiService.getPlugins();
+      setPlugins(pluginsData);
+      console.log('Plugins:', pluginsData);
       
       // Test codebundles endpoint
       const codebundlesResponse = await apiService.getCodeBundles();
@@ -68,10 +68,10 @@ const TestAPI: React.FC = () => {
         </Box>
       )}
 
-      {collections.length > 0 && (
+      {plugins.length > 0 && (
         <Box sx={{ mb: 2 }}>
-          <Typography variant="h6">Plugins ({collections.length}):</Typography>
-          <pre>{JSON.stringify(collections, null, 2)}</pre>
+          <Typography variant="h6">Plugins ({plugins.length}):</Typography>
+          <pre>{JSON.stringify(plugins, null, 2)}</pre>
         </Box>
       )}
 

@@ -1,7 +1,7 @@
 """
 Visibility filter helpers.
 
-A CodeCollection's `visibility` flag controls whether it appears on
+A Plugin's `visibility` flag controls whether it appears on
 public-audience surfaces:
 
   - 'public'  – default. Shown on the registry website, MCP, AI search, etc.
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Query
 
-from app.models import CodeCollection
+from app.models import Plugin
 
 PUBLIC_VISIBILITY = "public"
 
@@ -26,7 +26,7 @@ PUBLIC_VISIBILITY = "public"
 def public_only(query: Query) -> Query:
     """
     Apply `visibility = 'public'` to a SQLAlchemy query that selects from
-    or joins to `codecollections`. Use this on every public-audience
+    or joins to `plugins`. Use this on every public-audience
     endpoint (anything PAPI / corestate would NOT call).
     """
-    return query.filter(CodeCollection.visibility == PUBLIC_VISIBILITY)
+    return query.filter(Plugin.visibility == PUBLIC_VISIBILITY)
