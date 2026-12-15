@@ -28,7 +28,7 @@ import {
   Edit as EditIcon,
   Remove as RemoveIcon,
 } from '@mui/icons-material';
-import { apiService, CodeCollectionVersion, VersionCodebundle } from '../services/api';
+import { apiService, PluginVersion, VersionSkill } from '../services/api';
 
 const VersionDetail: React.FC = () => {
   const { collectionSlug, versionName } = useParams<{
@@ -36,8 +36,8 @@ const VersionDetail: React.FC = () => {
     versionName: string;
   }>();
   
-  const [version, setVersion] = useState<CodeCollectionVersion | null>(null);
-  const [codebundles, setCodebundles] = useState<VersionCodebundle[]>([]);
+  const [version, setVersion] = useState<PluginVersion | null>(null);
+  const [codebundles, setCodebundles] = useState<VersionSkill[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -53,7 +53,7 @@ const VersionDetail: React.FC = () => {
         setVersion(versionData);
         
         // Get codebundles for this version
-        const codebundlesData = await apiService.getVersionCodebundles(collectionSlug, versionName);
+        const codebundlesData = await apiService.getVersionSkills(collectionSlug, versionName);
         setCodebundles(codebundlesData.codebundles);
         
       } catch (err) {
@@ -94,21 +94,21 @@ const VersionDetail: React.FC = () => {
     }
   };
 
-  const getChangeIcon = (codebundle: VersionCodebundle) => {
+  const getChangeIcon = (codebundle: VersionSkill) => {
     if (codebundle.added_in_version) return <AddIcon color="success" />;
     if (codebundle.modified_in_version) return <EditIcon color="warning" />;
     if (codebundle.removed_in_version) return <RemoveIcon color="error" />;
     return null;
   };
 
-  const getChangeLabel = (codebundle: VersionCodebundle) => {
+  const getChangeLabel = (codebundle: VersionSkill) => {
     if (codebundle.added_in_version) return 'Added';
     if (codebundle.modified_in_version) return 'Modified';
     if (codebundle.removed_in_version) return 'Removed';
     return null;
   };
 
-  const getChangeColor = (codebundle: VersionCodebundle): "success" | "warning" | "error" | undefined => {
+  const getChangeColor = (codebundle: VersionSkill): "success" | "warning" | "error" | undefined => {
     if (codebundle.added_in_version) return 'success';
     if (codebundle.modified_in_version) return 'warning';
     if (codebundle.removed_in_version) return 'error';
@@ -119,14 +119,14 @@ const VersionDetail: React.FC = () => {
     <Container maxWidth="lg" sx={{ py: 4 }}>
       {/* Breadcrumbs */}
       <Breadcrumbs sx={{ mb: 3 }}>
-        <Link to="/collections" style={{ textDecoration: 'none', color: 'inherit' }}>
-          Collections
+        <Link to="/plugins" style={{ textDecoration: 'none', color: 'inherit' }}>
+          Plugins
         </Link>
         <Link 
-          to={`/collections/${collectionSlug}`} 
+          to={`/plugins/${collectionSlug}`} 
           style={{ textDecoration: 'none', color: 'inherit' }}
         >
-          {version.codecollection?.name}
+          {version.plugin?.name ?? version.codecollection?.name}
         </Link>
         <Typography color="text.primary">
           Version {version.version_name}
@@ -136,11 +136,11 @@ const VersionDetail: React.FC = () => {
       {/* Back Button */}
       <Button
         component={Link}
-        to={`/collections/${collectionSlug}`}
+        to={`/plugins/${collectionSlug}`}
         startIcon={<ArrowBackIcon />}
         sx={{ mb: 3 }}
       >
-        Back to Collection
+        Back to Plugin
       </Button>
 
       {/* Version Header */}
@@ -183,7 +183,7 @@ const VersionDetail: React.FC = () => {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <CodeIcon color="action" />
             <Typography variant="body2" color="text.secondary">
-              {codebundles.length} codebundles
+              {codebundles.length} Skills
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -194,11 +194,11 @@ const VersionDetail: React.FC = () => {
         </Box>
       </Paper>
 
-      {/* Codebundles List */}
+      {/* Skills List */}
       <Card>
         <CardContent>
           <Typography variant="h5" sx={{ mb: 2 }}>
-            Codebundles ({codebundles.length})
+            Skills ({codebundles.length})
           </Typography>
           
           {codebundles.length > 0 ? (
@@ -244,11 +244,11 @@ const VersionDetail: React.FC = () => {
                           </Box>
                         )}
                         <Typography variant="caption" color="text.secondary">
-                          {codebundle.task_count} tasks
+                          {codebundle.task_count} Tasks
                         </Typography>
                         {codebundle.sli_count > 0 && (
                           <Typography variant="caption" color="text.secondary">
-                            {codebundle.sli_count} SLIs
+                            {codebundle.sli_count} Monitors
                           </Typography>
                         )}
                       </Box>
@@ -296,7 +296,7 @@ const VersionDetail: React.FC = () => {
           ) : (
             <Box sx={{ textAlign: 'center', py: 4 }}>
               <Typography variant="body1" color="text.secondary">
-                No codebundles found in this version.
+                No Skills found in this version.
               </Typography>
             </Box>
           )}

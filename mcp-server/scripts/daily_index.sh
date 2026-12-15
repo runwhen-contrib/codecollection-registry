@@ -1,5 +1,5 @@
 #!/bin/bash
-# Daily indexing script for CodeCollection semantic search
+# Daily indexing script for Plugin semantic search
 # Run this via cron: 0 2 * * * /path/to/daily_index.sh
 
 set -e

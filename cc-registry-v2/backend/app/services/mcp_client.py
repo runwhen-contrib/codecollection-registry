@@ -151,7 +151,7 @@ class MCPClient:
         self,
         query: str,
         platform: str = None,
-        collection: str = None,
+        plugin: str = None,
         max_results: int = 10
     ) -> str:
         """
@@ -172,8 +172,8 @@ class MCPClient:
         }
         if platform:
             arguments["platform"] = platform
-        if collection:
-            arguments["collection"] = collection
+        if plugin:
+            arguments["collection"] = plugin
         
         result = await self._call_tool("find_codebundle", arguments)
         

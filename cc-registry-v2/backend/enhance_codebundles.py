@@ -28,7 +28,7 @@ import logging
 sys.path.insert(0, '/app')
 
 from app.core.database import SessionLocal
-from app.models import Codebundle, CodeCollection
+from app.models import Codebundle, Plugin
 from app.services.ai_service import AIEnhancementService
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -66,11 +66,11 @@ def enhance_codebundles(limit: int = None, collection_slug: str = None, force: b
         query = db.query(Codebundle).filter(Codebundle.is_active == True)
         
         if collection_slug:
-            collection = db.query(CodeCollection).filter(CodeCollection.slug == collection_slug).first()
+            collection = db.query(Plugin).filter(Plugin.slug == collection_slug).first()
             if not collection:
                 logger.error(f"Collection '{collection_slug}' not found")
                 return False
-            query = query.filter(Codebundle.codecollection_id == collection.id)
+            query = query.filter(Codebundle.plugin_id == collection.id)
             logger.info(f"Filtering to collection: {collection.name}")
         
         if not force:
@@ -99,7 +99,7 @@ def enhance_codebundles(limit: int = None, collection_slug: str = None, force: b
             queued_count = 0
             for i, cb in enumerate(codebundles, 1):
                 try:
-                    logger.info(f"[{i}/{len(codebundles)}] Queuing: {cb.name} ({cb.codecollection.name})")
+                    logger.info(f"[{i}/{len(codebundles)}] Queuing: {cb.name} ({cb.plugin.name})")
                     
                     cb.enhancement_status = "pending"
                     db.commit()
@@ -123,7 +123,7 @@ def enhance_codebundles(limit: int = None, collection_slug: str = None, force: b
             
             for i, cb in enumerate(codebundles, 1):
                 try:
-                    logger.info(f"[{i}/{len(codebundles)}] Enhancing: {cb.name} ({cb.codecollection.name})")
+                    logger.info(f"[{i}/{len(codebundles)}] Enhancing: {cb.name} ({cb.plugin.name})")
                     
                     # Update status
                     cb.enhancement_status = "processing"

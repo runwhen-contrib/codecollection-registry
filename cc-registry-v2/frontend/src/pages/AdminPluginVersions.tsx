@@ -1,13 +1,12 @@
 /**
- * AdminCCVersions — admin view of the PAPI-facing CodeCollection
- * image catalog. Renders the data exposed at:
+ * AdminPluginVersions — admin view of the PAPI-facing Plugin image catalog. Renders the data exposed at:
  *
- *   GET /api/v1/catalog/codecollections
- *   GET /api/v1/catalog/codecollections/{slug}
+ *   GET /api/v1/catalog/plugins
+ *   GET /api/v1/catalog/plugins/{slug}
  *
  * The catalog is populated by `sync_image_tags_task` (see CCV.md), which
- * polls each CC's configured OCI registry on a schedule and upserts a
- * CodeCollectionVersion row per discovered ref. This page is purely
+ * polls each Plugin's configured OCI registry on a schedule and upserts a
+ * PluginVersion row per discovered ref. This page is purely
  * read-only — for manual sync triggers, use the Schedules tab or the
  * Data Management tab.
  */
@@ -55,7 +54,7 @@ import {
 } from '@mui/icons-material';
 import { apiService } from '../services/api';
 
-// Mirrors the Pydantic schemas in app/schemas/cc_catalog.py. Keep field
+// Mirrors the Pydantic schemas in app/schemas/plugin_catalog.py. Keep field
 // names aligned with backend — these are part of the PAPI contract.
 interface ImageRef {
   ref: string;
@@ -102,7 +101,7 @@ const truncate = (s: string | null | undefined, n = 12): string => {
   return s.length > n ? `${s.slice(0, n)}…` : s;
 };
 
-const AdminCCVersions: React.FC = () => {
+const AdminPluginVersions: React.FC = () => {
   const [entries, setEntries] = useState<CatalogEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -171,7 +170,7 @@ const AdminCCVersions: React.FC = () => {
       setDetail(data);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.error('Failed to load CC detail:', err);
+      console.error('Failed to load plugin detail:', err);
       setError(`Failed to load details for ${slug}: ${msg}`);
       setDetailOpen(false);
     } finally {
@@ -202,12 +201,12 @@ const AdminCCVersions: React.FC = () => {
       <Box sx={{ mb: 3 }}>
         <Typography variant="h5" component="h2" gutterBottom sx={{ display: 'flex', alignItems: 'center' }}>
           <CatalogIcon sx={{ mr: 1 }} />
-          CodeCollection Image Catalog
+          Plugin Image Catalog
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          PAPI-facing image catalog: tracked OCI tags per CodeCollection, populated by{' '}
+          PAPI-facing image catalog: tracked OCI tags per Plugin, populated by{' '}
           <code>sync_image_tags_task</code>. Read-only view of{' '}
-          <code>/api/v1/catalog/codecollections</code>.
+          <code>/api/v1/catalog/plugins</code>.
         </Typography>
       </Box>
 
@@ -217,7 +216,7 @@ const AdminCCVersions: React.FC = () => {
           <Card>
             <CardContent>
               <Typography color="textSecondary" gutterBottom>
-                Tracked CCs
+                Tracked Plugins
               </Typography>
               <Typography variant="h4">{totalTracked}</Typography>
               <Typography variant="caption" color="textSecondary">
@@ -348,7 +347,7 @@ const AdminCCVersions: React.FC = () => {
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>CodeCollection</TableCell>
+                <TableCell>Plugin</TableCell>
                 <TableCell>Visibility</TableCell>
                 <TableCell>Image Registry</TableCell>
                 <TableCell>Latest</TableCell>
@@ -441,7 +440,7 @@ const AdminCCVersions: React.FC = () => {
         </TableContainer>
       )}
 
-      {/* Detail dialog: full ref list for the selected CC */}
+      {/* Detail dialog: full ref list for the selected Plugin */}
       <Dialog open={detailOpen} onClose={closeDetail} maxWidth="lg" fullWidth>
         <DialogTitle>
           {detail ? (
@@ -579,4 +578,4 @@ const AdminCCVersions: React.FC = () => {
   );
 };
 
-export default AdminCCVersions;
+export default AdminPluginVersions;

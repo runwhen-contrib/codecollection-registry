@@ -27,7 +27,7 @@ mcp-server/
 ├── indexer.py         # Embeddings indexer
 ├── tools/             # MCP tool implementations
 │   ├── codebundle_tools.py
-│   ├── collection_tools.py
+│   ├── plugin_tools.py
 │   ├── documentation_tools.py
 │   └── library_tools.py
 ├── utils/             # Core utilities
@@ -62,15 +62,15 @@ mcp-server/
 
 The MCP server provides these semantic search tools:
 
-- `find_codebundle` - Search for codebundles by description/purpose
-- `find_codecollection` - Search for collections by name/purpose
+- `find_codebundle` - Search for Skills by description/purpose
+- `find_plugin` - Search for Plugins by name/purpose (canonical). The legacy `find_codecollection` name is a deprecated alias.
 - `keyword_usage_help` - Get help with keyword usage and syntax
 - `find_documentation` - Search documentation sources
 - `search_codebundles` - Advanced codebundle search with filters
 
 ## 📦 Data Sources
 
-- **CodeBundles** - Parsed from `codecollections.yaml`
+- **Skills** - Parsed from `plugins.yaml` (legacy `codecollections.yaml`)
 - **Documentation** - Indexed from `docs.yaml`
 - **Embeddings** - Stored locally in JSON with in-memory cosine similarity
 

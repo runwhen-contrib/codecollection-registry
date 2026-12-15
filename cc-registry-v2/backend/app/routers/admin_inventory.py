@@ -1,5 +1,9 @@
 """
 Admin Inventory API endpoints - Detailed database views for debugging and inspection
+
+The plugin-level inventory is served from `/api/v1/admin/inventory/plugins`
+(canonical) with `/api/v1/admin/inventory/collections` kept as a deprecated
+alias. The skill-level inventory keeps its legacy `/codebundles` paths.
 """
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -9,7 +13,7 @@ from pydantic import BaseModel
 from datetime import datetime
 
 from app.core.database import get_db
-from app.models import CodeCollection, Codebundle
+from app.models import Plugin, Codebundle
 
 # Simple token-based auth for now
 security = HTTPBearer()
@@ -33,7 +37,12 @@ class CodeBundleInventoryItem(BaseModel):
     doc: Optional[str]
     author: Optional[str]
     
-    # Collection info
+    # Plugin info
+    plugin_id: int
+    plugin_name: str
+    plugin_slug: str
+
+    # Plugin info (legacy aliases, removed in the release after this one)
     collection_id: int
     collection_name: str
     collection_slug: str
@@ -64,7 +73,7 @@ class CodeBundleInventoryItem(BaseModel):
     updated_at: Optional[datetime]
 
 
-class CollectionInventoryItem(BaseModel):
+class PluginInventoryItem(BaseModel):
     # Basic info
     id: int
     name: str
@@ -95,7 +104,8 @@ class CollectionInventoryItem(BaseModel):
 async def get_codebundle_inventory(
     limit: int = Query(100, description="Number of codebundles to return"),
     offset: int = Query(0, description="Offset for pagination"),
-    collection_slug: Optional[str] = Query(None, description="Filter by collection slug"),
+    collection_slug: Optional[str] = Query(None, description="Filter by plugin slug (legacy alias for plugin_slug)"),
+    plugin_slug: Optional[str] = Query(None, description="Filter by plugin slug"),
     enhancement_status: Optional[str] = Query(None, description="Filter by enhancement status"),
     access_level: Optional[str] = Query(None, description="Filter by access level"),
     search: Optional[str] = Query(None, description="Search in name or description"),
@@ -107,9 +117,11 @@ async def get_codebundle_inventory(
     # Build query
     query = db.query(Codebundle).filter(Codebundle.is_active == True)
     
-    # Apply filters
-    if collection_slug:
-        query = query.join(CodeCollection).filter(CodeCollection.slug == collection_slug)
+    # Apply filters. `plugin_slug` is canonical; `collection_slug` is the
+    # legacy alias.
+    selected_slug = plugin_slug or collection_slug
+    if selected_slug:
+        query = query.join(Plugin).filter(Plugin.slug == selected_slug)
     
     if enhancement_status:
         query = query.filter(Codebundle.enhancement_status == enhancement_status)
@@ -131,8 +143,8 @@ async def get_codebundle_inventory(
     # Build response
     result = []
     for cb in codebundles:
-        # Get collection info
-        collection = db.query(CodeCollection).filter(CodeCollection.id == cb.codecollection_id).first()
+        # Get plugin info
+        plugin = db.query(Plugin).filter(Plugin.id == cb.plugin_id).first()
         
         result.append(CodeBundleInventoryItem(
             # Basic info
@@ -144,10 +156,14 @@ async def get_codebundle_inventory(
             doc=cb.doc,
             author=cb.author,
             
-            # Collection info
-            collection_id=cb.codecollection_id,
-            collection_name=collection.name if collection else "Unknown",
-            collection_slug=collection.slug if collection else "unknown",
+            # Plugin info
+            plugin_id=cb.plugin_id,
+            plugin_name=plugin.name if plugin else "Unknown",
+            plugin_slug=plugin.slug if plugin else "unknown",
+            # Legacy aliases
+            collection_id=cb.plugin_id,
+            collection_name=plugin.name if plugin else "Unknown",
+            collection_slug=plugin.slug if plugin else "unknown",
             
             # Task info
             tasks=cb.tasks or [],
@@ -178,22 +194,23 @@ async def get_codebundle_inventory(
     return result
 
 
-@router.get("/collections", response_model=List[CollectionInventoryItem])
-async def get_collection_inventory(
-    limit: int = Query(50, description="Number of collections to return"),
+@router.get("/plugins", response_model=List[PluginInventoryItem])
+@router.get("/collections", response_model=List[PluginInventoryItem])
+async def get_plugin_inventory(
+    limit: int = Query(50, description="Number of plugins to return"),
     offset: int = Query(0, description="Offset for pagination"),
     token: str = Depends(verify_admin_token),
     db: Session = Depends(get_db)
 ):
-    """Get detailed inventory of all CodeCollections with statistics"""
+    """Get detailed inventory of all Plugins with statistics (legacy `/collections` alias)"""
     
-    collections = db.query(CodeCollection).filter(CodeCollection.is_active == True).offset(offset).limit(limit).all()
+    plugins = db.query(Plugin).filter(Plugin.is_active == True).offset(offset).limit(limit).all()
     
     result = []
-    for collection in collections:
+    for plugin in plugins:
         # Get codebundle statistics
         codebundles = db.query(Codebundle).filter(
-            Codebundle.codecollection_id == collection.id,
+            Codebundle.plugin_id == plugin.id,
             Codebundle.is_active == True
         ).all()
         
@@ -213,18 +230,18 @@ async def get_collection_inventory(
             "unknown": len([cb for cb in codebundles if cb.access_level == "unknown"])
         }
         
-        result.append(CollectionInventoryItem(
+        result.append(PluginInventoryItem(
             # Basic info
-            id=collection.id,
-            name=collection.name,
-            slug=collection.slug,
-            description=collection.description,
-            owner=collection.owner,
-            owner_email=collection.owner_email,
+            id=plugin.id,
+            name=plugin.name,
+            slug=plugin.slug,
+            description=plugin.description,
+            owner=plugin.owner,
+            owner_email=plugin.owner_email,
             
             # Git info
-            git_url=collection.git_url,
-            git_ref=collection.git_ref,
+            git_url=plugin.git_url,
+            git_ref=plugin.git_ref,
             
             # Statistics
             codebundle_count=codebundle_count,
@@ -235,12 +252,63 @@ async def get_collection_inventory(
             ai_enhancement_stats=enhancement_stats,
             
             # Timestamps
-            created_at=collection.created_at,
-            updated_at=collection.updated_at,
-            last_synced=collection.last_synced
+            created_at=plugin.created_at,
+            updated_at=plugin.updated_at,
+            last_synced=plugin.last_synced
         ))
     
     return result
+
+
+@router.get("/plugins/{plugin_id}", response_model=PluginInventoryItem)
+@router.get("/collections/{plugin_id}", response_model=PluginInventoryItem)
+async def get_plugin_details(
+    plugin_id: int,
+    token: str = Depends(verify_admin_token),
+    db: Session = Depends(get_db)
+):
+    """Get detailed information about a specific Plugin (legacy `/collections/{id}` alias)"""
+    
+    plugin = db.query(Plugin).filter(Plugin.id == plugin_id).first()
+    if not plugin:
+        raise HTTPException(status_code=404, detail="Plugin not found")
+    
+    codebundles = db.query(Codebundle).filter(
+        Codebundle.plugin_id == plugin.id,
+        Codebundle.is_active == True
+    ).all()
+    
+    codebundle_count = len(codebundles)
+    total_tasks = sum(cb.task_count or 0 for cb in codebundles)
+    total_slis = sum(cb.sli_count or 0 for cb in codebundles)
+    
+    enhancement_stats = {
+        "pending": len([cb for cb in codebundles if cb.enhancement_status == "pending"]),
+        "processing": len([cb for cb in codebundles if cb.enhancement_status == "processing"]),
+        "completed": len([cb for cb in codebundles if cb.enhancement_status == "completed"]),
+        "failed": len([cb for cb in codebundles if cb.enhancement_status == "failed"]),
+        "read_only": len([cb for cb in codebundles if cb.access_level == "read-only"]),
+        "read_write": len([cb for cb in codebundles if cb.access_level == "read-write"]),
+        "unknown": len([cb for cb in codebundles if cb.access_level == "unknown"])
+    }
+    
+    return PluginInventoryItem(
+        id=plugin.id,
+        name=plugin.name,
+        slug=plugin.slug,
+        description=plugin.description,
+        owner=plugin.owner,
+        owner_email=plugin.owner_email,
+        git_url=plugin.git_url,
+        git_ref=plugin.git_ref,
+        codebundle_count=codebundle_count,
+        total_tasks=total_tasks,
+        total_slis=total_slis,
+        ai_enhancement_stats=enhancement_stats,
+        created_at=plugin.created_at,
+        updated_at=plugin.updated_at,
+        last_synced=plugin.last_synced
+    )
 
 
 @router.get("/codebundles/{codebundle_id}", response_model=CodeBundleInventoryItem)
@@ -255,7 +323,7 @@ async def get_codebundle_details(
     if not codebundle:
         raise HTTPException(status_code=404, detail="CodeBundle not found")
     
-    collection = db.query(CodeCollection).filter(CodeCollection.id == codebundle.codecollection_id).first()
+    plugin = db.query(Plugin).filter(Plugin.id == codebundle.plugin_id).first()
     
     return CodeBundleInventoryItem(
         # Basic info
@@ -267,10 +335,14 @@ async def get_codebundle_details(
         doc=codebundle.doc,
         author=codebundle.author,
         
-        # Collection info
-        collection_id=codebundle.codecollection_id,
-        collection_name=collection.name if collection else "Unknown",
-        collection_slug=collection.slug if collection else "unknown",
+        # Plugin info
+        plugin_id=codebundle.plugin_id,
+        plugin_name=plugin.name if plugin else "Unknown",
+        plugin_slug=plugin.slug if plugin else "unknown",
+        # Legacy aliases
+        collection_id=codebundle.plugin_id,
+        collection_name=plugin.name if plugin else "Unknown",
+        collection_slug=plugin.slug if plugin else "unknown",
         
         # Task info
         tasks=codebundle.tasks or [],
@@ -306,8 +378,8 @@ async def get_inventory_stats(
 ):
     """Get overall inventory statistics"""
     
-    # Collection stats
-    total_collections = db.query(CodeCollection).filter(CodeCollection.is_active == True).count()
+    # Plugin stats
+    total_plugins = db.query(Plugin).filter(Plugin.is_active == True).count()
     
     # CodeBundle stats
     codebundles = db.query(Codebundle).filter(Codebundle.is_active == True).all()
@@ -333,8 +405,13 @@ async def get_inventory_stats(
     total_slis = sum(cb.sli_count or 0 for cb in codebundles)
     
     return {
+        # `plugins` is canonical; `collections` is the legacy alias,
+        # removed in the release after this one.
+        "plugins": {
+            "total": total_plugins
+        },
         "collections": {
-            "total": total_collections
+            "total": total_plugins
         },
         "codebundles": {
             "total": total_codebundles,

@@ -23,17 +23,17 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import FilterListIcon from '@mui/icons-material/FilterList';
 import { Link, useSearchParams } from 'react-router-dom';
-import { apiService, CodeBundle, CodeCollection } from '../services/api';
+import { apiService, CodeBundle, Plugin } from '../services/api';
 
-const CodeBundles: React.FC = () => {
+const Skills: React.FC = () => {
   const [searchParams] = useSearchParams();
   const [codebundles, setCodebundles] = useState<CodeBundle[]>([]);
-  const [collections, setCollections] = useState<CodeCollection[]>([]);
+  const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCollection, setSelectedCollection] = useState('');
+  const [selectedPlugin, setSelectedPlugin] = useState('');
   const [selectedPlatform, setSelectedPlatform] = useState('');
   const [selectedAccessLevel, setSelectedAccessLevel] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -44,15 +44,15 @@ const CodeBundles: React.FC = () => {
   const [allTags, setAllTags] = useState<string[]>([]);
   const itemsPerPage = 24;
 
-  // Fetch all tags on mount and set initial collection filter from URL
+  // Fetch all tags on mount and set initial plugin filter from URL
   useEffect(() => {
-    const fetchCollectionsAndTags = async () => {
+    const fetchPluginsAndTags = async () => {
       try {
-        const [collectionsData, allCodebundlesData] = await Promise.all([
-          apiService.getCodeCollections(),
+        const [pluginsData, allCodebundlesData] = await Promise.all([
+          apiService.getPlugins(),
           apiService.getCodeBundles({ limit: 500 }), // Get all to extract unique tags
         ]);
-        setCollections(collectionsData);
+        setPlugins(pluginsData);
         
         // Extract unique tags
         const tagsSet = new Set<string>();
@@ -63,16 +63,17 @@ const CodeBundles: React.FC = () => {
         });
         setAllTags(Array.from(tagsSet).sort());
         
-        // Set collection filter from URL params
-        const collectionParam = searchParams.get('collection');
-        if (collectionParam) {
-          setSelectedCollection(collectionParam);
+        // Set plugin filter from URL params (accepts the canonical `plugin`
+        // param and the legacy `collection` param).
+        const pluginParam = searchParams.get('plugin') ?? searchParams.get('collection');
+        if (pluginParam) {
+          setSelectedPlugin(pluginParam);
         }
       } catch (err) {
-        console.error('Error fetching collections and tags:', err);
+        console.error('Error fetching plugins and tags:', err);
       }
     };
-    fetchCollectionsAndTags();
+    fetchPluginsAndTags();
   }, [searchParams]);
 
   useEffect(() => {
@@ -92,7 +93,7 @@ const CodeBundles: React.FC = () => {
         };
         
         if (searchTerm) params.search = searchTerm;
-        if (selectedCollection) params.collection_id = parseInt(selectedCollection);
+        if (selectedPlugin) params.plugin_id = parseInt(selectedPlugin);
         if (selectedTags.length > 0) params.tags = selectedTags.join(',');
         if (selectedPlatform) params.platform = selectedPlatform;
         if (selectedAccessLevel) params.access_level = selectedAccessLevel;
@@ -103,7 +104,7 @@ const CodeBundles: React.FC = () => {
         setCodebundles(codebundlesData.codebundles);
         setTotalCount(codebundlesData.total_count);
       } catch (err) {
-        setError('Failed to load Skill Templates');
+        setError('Failed to load Skills');
         console.error('Error fetching data:', err);
       } finally {
         setInitialLoading(false);
@@ -117,7 +118,7 @@ const CodeBundles: React.FC = () => {
     }, 300);
 
     return () => clearTimeout(timeoutId);
-  }, [searchTerm, selectedCollection, selectedPlatform, selectedAccessLevel, selectedTags, hasAutoDiscovery, sortBy, page]);
+  }, [searchTerm, selectedPlugin, selectedPlatform, selectedAccessLevel, selectedTags, hasAutoDiscovery, sortBy, page]);
 
   if (initialLoading) {
     return (
@@ -144,7 +145,7 @@ const CodeBundles: React.FC = () => {
 
   const handleClearFilters = () => {
     setSearchTerm('');
-    setSelectedCollection('');
+    setSelectedPlugin('');
     setSelectedPlatform('');
     setSelectedAccessLevel('');
     setSelectedTags([]);
@@ -156,12 +157,12 @@ const CodeBundles: React.FC = () => {
     <Container maxWidth="lg" sx={{ mt: 4, mb: 4 }}>
       <Box sx={{ mb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
         <Typography variant="h4" sx={{ fontWeight: 600 }}>
-          All Skill Templates
+          All Skills
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {searching && <CircularProgress size={16} />}
           <Typography variant="body1" color="text.secondary">
-            {searching ? 'Searching...' : `${totalCount} Skill Template${totalCount !== 1 ? 's' : ''} found`}
+            {searching ? 'Searching...' : `${totalCount} Skill${totalCount !== 1 ? 's' : ''} found`}
           </Typography>
         </Box>
       </Box>
@@ -179,10 +180,10 @@ const CodeBundles: React.FC = () => {
           </Button>
         </Box>
 
-        {/* Row 1: Search and Collection */}
+        {/* Row 1: Search and Plugin */}
         <Box sx={{ mb: 2, display: 'flex', gap: 2, flexWrap: 'wrap' }}>
           <TextField
-            placeholder="Search Skill Templates..."
+            placeholder="Search Skills..."
             value={searchTerm}
             onChange={(e) => { setSearchTerm(e.target.value); setPage(1); }}
             InputProps={{
@@ -204,16 +205,16 @@ const CodeBundles: React.FC = () => {
           />
           
           <FormControl sx={{ flex: '1 1 200px' }} size="small">
-            <InputLabel>Collection</InputLabel>
+            <InputLabel>Plugin</InputLabel>
             <Select
-              value={selectedCollection}
-              onChange={(e) => { setSelectedCollection(e.target.value); setPage(1); }}
-              label="Collection"
+              value={selectedPlugin}
+              onChange={(e) => { setSelectedPlugin(e.target.value); setPage(1); }}
+              label="Plugin"
             >
-              <MenuItem value="">All Collections</MenuItem>
-              {collections.map((collection) => (
-                <MenuItem key={collection.id} value={collection.id.toString()}>
-                  {collection.name}
+              <MenuItem value="">All Plugins</MenuItem>
+              {plugins.map((plugin) => (
+                <MenuItem key={plugin.id} value={plugin.id.toString()}>
+                  {plugin.name}
                 </MenuItem>
               ))}
             </Select>
@@ -228,7 +229,7 @@ const CodeBundles: React.FC = () => {
             >
               <MenuItem value="name">Name (A-Z)</MenuItem>
               <MenuItem value="updated">Recently Updated</MenuItem>
-              <MenuItem value="tasks">Most Tools</MenuItem>
+              <MenuItem value="tasks">Most Tasks</MenuItem>
             </Select>
           </FormControl>
         </Box>
@@ -255,10 +256,11 @@ const CodeBundles: React.FC = () => {
               label="Platform"
             >
               <MenuItem value="">All Platforms</MenuItem>
-              <MenuItem value="kubernetes">Kubernetes</MenuItem>
-              <MenuItem value="aws">AWS</MenuItem>
-              <MenuItem value="gcp">GCP</MenuItem>
-              <MenuItem value="azure">Azure</MenuItem>
+              <MenuItem value="Kubernetes">Kubernetes</MenuItem>
+              <MenuItem value="AWS">AWS</MenuItem>
+              <MenuItem value="Azure">Azure</MenuItem>
+              <MenuItem value="GCP">GCP</MenuItem>
+              <MenuItem value="PostgreSQL">PostgreSQL</MenuItem>
             </Select>
           </FormControl>
 
@@ -290,7 +292,7 @@ const CodeBundles: React.FC = () => {
         </Box>
       </Card>
 
-      {/* CodeBundles Grid */}
+      {/* Skills Grid */}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, opacity: searching ? 0.6 : 1, transition: 'opacity 0.2s' }}>
         {codebundles.map((codebundle) => (
           <Box key={codebundle.id} sx={{ flex: '0 0 calc(100% - 12px)', '@media (min-width: 600px)': { flex: '0 0 calc(50% - 12px)' }, '@media (min-width: 900px)': { flex: '0 0 calc(33.333% - 16px)' } }}>
@@ -306,7 +308,7 @@ const CodeBundles: React.FC = () => {
             >
               <CardActionArea
                 component={Link}
-                to={`/collections/${codebundle.codecollection?.slug}/codebundles/${codebundle.slug}`}
+                to={`/plugins/${(codebundle.plugin ?? codebundle.codecollection)?.slug}/skills/${codebundle.slug}`}
                 sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
               >
                 <CardContent sx={{ flexGrow: 1 }}>
@@ -314,13 +316,24 @@ const CodeBundles: React.FC = () => {
                     {codebundle.display_name}
                   </Typography>
                   
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{
+                      mb: 2,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 3,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                      minHeight: '3.9em',
+                    }}
+                  >
                     {codebundle.description}
                   </Typography>
 
                   {codebundle.support_tags && codebundle.support_tags.length > 0 && (
                     <Box sx={{ mb: 2 }}>
-                      {codebundle.support_tags.slice(0, 3).map((tag) => (
+                      {codebundle.support_tags.slice(0, 4).map((tag) => (
                         <Chip
                           key={tag}
                           label={tag}
@@ -328,11 +341,12 @@ const CodeBundles: React.FC = () => {
                           sx={{ mr: 1, mb: 1 }}
                         />
                       ))}
-                      {codebundle.support_tags.length > 3 && (
+                      {codebundle.support_tags.length > 4 && (
                         <Chip
-                          label={`+${codebundle.support_tags.length - 3} more`}
+                          label={`+${codebundle.support_tags.length - 4} more`}
                           size="small"
                           variant="outlined"
+                          sx={{ mr: 1, mb: 1 }}
                         />
                       )}
                     </Box>
@@ -340,16 +354,16 @@ const CodeBundles: React.FC = () => {
 
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <Typography variant="body2" color="text.secondary">
-                      {(codebundle.task_count || 0) + (codebundle.sli_count || 0)} Tool{((codebundle.task_count || 0) + (codebundle.sli_count || 0)) !== 1 ? 's' : ''}
+                      {(codebundle.task_count || 0) + (codebundle.sli_count || 0)} Task{((codebundle.task_count || 0) + (codebundle.sli_count || 0)) !== 1 ? 's' : ''}
                       {codebundle.sli_count > 0 && (
                         <Typography component="span" variant="caption" sx={{ ml: 0.5 }}>
                           ({codebundle.sli_count} Monitor{codebundle.sli_count !== 1 ? 's' : ''})
                         </Typography>
                       )}
                     </Typography>
-                    {codebundle.codecollection && (
+                    {(codebundle.plugin ?? codebundle.codecollection) && (
                       <Typography variant="body2" color="primary">
-                        {codebundle.codecollection.name}
+                        {(codebundle.plugin ?? codebundle.codecollection)!.name}
                       </Typography>
                     )}
                   </Box>
@@ -363,7 +377,7 @@ const CodeBundles: React.FC = () => {
       {codebundles.length === 0 && !searching && (
         <Box sx={{ textAlign: 'center', mt: 4 }}>
           <Typography variant="h6" color="text.secondary">
-            No Skill Templates found
+            No Skills found
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             Try adjusting your filters or search terms
@@ -389,4 +403,4 @@ const CodeBundles: React.FC = () => {
   );
 };
 
-export default CodeBundles;
+export default Skills;

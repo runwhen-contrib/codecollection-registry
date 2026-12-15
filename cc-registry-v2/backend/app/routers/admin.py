@@ -13,10 +13,18 @@ from datetime import datetime
 
 from app.services.helm_sync import sync_runwhen_local_chart
 from app.core.config import settings
+from app.core import plugin_sources as plugin_source_loader
 from app.core.database import get_db, SessionLocal
-from app.models import CodeCollection, Codebundle, RawYamlData, RawRepositoryData
+from app.models import Plugin, Codebundle, RawYamlData, RawRepositoryData
 from app.services.robot_parser import parse_all_robot_files
 from app.tasks.fixed_parser import parse_robot_file_content, parse_generation_rules
+from app.tasks.plugin_sync import (
+    clone_repository_cached,
+    deactivate_stale_codebundles,
+    iter_source_plugins,
+    parse_collection_plugin,
+    sync_plugin_collection,
+)
 from pathlib import Path
 from sqlalchemy.orm import Session
 
@@ -65,80 +73,115 @@ async def trigger_data_population(token: str = Depends(verify_admin_token)):
     try:
         logger.info("Starting data population triggered by admin")
         
-        # Step 1: Load YAML data
-        yaml_path = settings.CODECOLLECTIONS_FILE
-        if not os.path.exists(yaml_path):
-            raise HTTPException(status_code=404, detail=f"YAML file not found: {yaml_path}")
-            
-        with open(yaml_path, 'r') as file:
-            yaml_data = yaml.safe_load(file)
-        
-        collections_data = yaml_data.get('codecollections', [])
-        logger.info(f"Loaded {len(collections_data)} collections from YAML")
-        
-        # Step 2: Process each collection
-        collections_synced = 0
+        # Step 1: Load plugin sources (same discovery path as the scheduled
+        # sync/parse tasks, so the admin endpoint produces identical results).
+        cfg_path = plugin_source_loader.resolve_config_path()
+        if cfg_path is None:
+            raise HTTPException(status_code=404, detail="plugins.yaml not found in any known location")
+        sources = plugin_source_loader.load_plugin_sources()
+        logger.info(f"Loaded {len(sources)} plugin source(s) from {cfg_path}")
+
+        # Step 2: Process each source/plugin: upsert the Plugin row,
+        # then parse its skills.
+        plugins_synced = 0
         codebundles_created = 0
         codebundles_updated = 0
-        
+
         with tempfile.TemporaryDirectory() as tmp_dir:
-            for collection_data in collections_data:
+            # Cache clones by (git_url, git_ref): the V13 plugins monorepo
+            # backs every discovered plugin and must be cloned only once.
+            clone_cache: Dict[Any, Optional[str]] = {}
+            for source, repo_path, spec in iter_source_plugins(sources, tmp_dir, clone_cache):
                 try:
-                    collection_slug = collection_data.get('slug')
-                    git_url = collection_data.get('git_url')
-                    
-                    if not collection_slug or not git_url:
-                        logger.warning(f"Skipping collection with missing slug or git_url")
+                    collection_slug = spec.slug
+                    git_url = source.git_url
+                    git_ref = spec.git_ref or 'main'
+
+                    if not collection_slug:
+                        logger.warning("Skipping plugin with missing slug")
                         continue
-                    
+
+                    visibility = spec.visibility or 'public'
+                    if visibility not in ('public', 'hidden'):
+                        logger.warning(
+                            f"Unknown visibility {visibility!r} for {collection_slug}, defaulting to 'public'"
+                        )
+                        visibility = 'public'
+
                     # Create/update collection in DB
-                    collection = db.query(CodeCollection).filter(
-                        CodeCollection.slug == collection_slug
+                    plugin = db.query(Plugin).filter(
+                        Plugin.slug == collection_slug
                     ).first()
-                    
-                    if not collection:
-                        collection = CodeCollection(
-                            name=collection_data.get('name', collection_slug),
+
+                    if not plugin:
+                        plugin = Plugin(
+                            name=spec.name or collection_slug,
                             slug=collection_slug,
                             git_url=git_url,
-                            description=collection_data.get('description', ''),
-                            owner=collection_data.get('owner', ''),
-                            owner_email=collection_data.get('owner_email', ''),
-                            owner_icon=collection_data.get('owner_icon', ''),
-                            git_ref=collection_data.get('git_ref', 'main'),
-                            is_active=True
+                            description=spec.description,
+                            owner=spec.owner,
+                            owner_email=spec.owner_email,
+                            owner_icon=spec.owner_icon,
+                            git_ref=git_ref,
+                            visibility=visibility,
+                            is_active=True,
+                            last_synced=datetime.utcnow(),
                         )
-                        db.add(collection)
+                        db.add(plugin)
                         db.commit()
-                        db.refresh(collection)
+                        db.refresh(plugin)
                         logger.info(f"Created collection: {collection_slug}")
                     else:
-                        collection.name = collection_data.get('name', collection_slug)
-                        collection.git_url = git_url
-                        collection.description = collection_data.get('description', '')
-                        collection.is_active = True
+                        plugin.name = spec.name or collection_slug
+                        plugin.git_url = git_url
+                        plugin.description = spec.description
+                        plugin.owner = spec.owner
+                        plugin.owner_email = spec.owner_email
+                        plugin.owner_icon = spec.owner_icon
+                        plugin.git_ref = git_ref
+                        plugin.visibility = visibility
+                        plugin.is_active = True
+                        plugin.last_synced = datetime.utcnow()
                         db.commit()
                         logger.info(f"Updated collection: {collection_slug}")
-                    
-                    collections_synced += 1
-                    
-                    # Clone repository
-                    repo_path = os.path.join(tmp_dir, collection_slug)
-                    logger.info(f"Cloning {git_url} to {repo_path}")
-                    
-                    try:
-                        # Clone without depth limit to get full history for accurate git dates
-                        git.Repo.clone_from(git_url, repo_path)
-                    except Exception as clone_err:
-                        logger.error(f"Failed to clone {git_url}: {clone_err}")
+
+                    plugins_synced += 1
+
+                    # --- V13 plugins: plugins/<slug>/skills/<skill> ---
+                    plugin_parsed = parse_collection_plugin(
+                        repo_path,
+                        collection_slug,
+                        git_url=git_url,
+                        git_ref=git_ref,
+                        plugin_path=spec.plugin_path,
+                    )
+                    if plugin_parsed is not None:
+                        plugin_git_date = get_git_last_commit_date(
+                            repo_path, plugin_parsed.get("plugin_path", f"plugins/{collection_slug}")
+                        )
+                        created, updated, deactivated = sync_plugin_collection(
+                            db, plugin, repo_path, plugin_parsed, plugin_git_date
+                        )
+                        codebundles_created += created
+                        codebundles_updated += updated
+                        db.commit()
+                        logger.info(
+                            f"[{collection_slug}] {len(plugin_parsed.get('skills', []))} skills "
+                            f"({created} created, {updated} updated, {deactivated} deactivated)"
+                        )
+                        if plugin_parsed.get("errors"):
+                            logger.warning(
+                                f"[{collection_slug}] plugin parse errors: {plugin_parsed['errors']}"
+                            )
                         continue
                     
                     # Find and parse codebundles
                     codebundles_dir = os.path.join(repo_path, 'codebundles')
                     if not os.path.exists(codebundles_dir):
-                        logger.warning(f"No codebundles directory in {collection_slug}")
+                        logger.warning(f"No plugin or codebundles directory in {collection_slug}")
                         continue
                     
+                    legacy_active_slugs = set()
                     for bundle_name in os.listdir(codebundles_dir):
                         bundle_path = os.path.join(codebundles_dir, bundle_name)
                         if not os.path.isdir(bundle_path):
@@ -208,11 +251,12 @@ async def trigger_data_population(token: str = Depends(verify_admin_token)):
                             # Create/update codebundle
                             existing = db.query(Codebundle).filter(
                                 Codebundle.slug == primary_parsed['slug'],
-                                Codebundle.codecollection_id == collection.id
+                                Codebundle.plugin_id == plugin.id
                             ).first()
                             
                             # Build runbook source URL
-                            runbook_source_url = f"{git_url.rstrip('.git')}/tree/main/codebundles/{bundle_name}"
+                            runbook_source_url = f"{git_url.rstrip('/').removesuffix('.git')}/tree/{git_ref}/codebundles/{bundle_name}"
+                            legacy_active_slugs.add(primary_parsed['slug'])
                             
                             # Get last git commit date for this codebundle folder
                             git_date = get_git_last_commit_date(repo_path, f"codebundles/{bundle_name}")
@@ -266,7 +310,7 @@ async def trigger_data_population(token: str = Depends(verify_admin_token)):
                                     slis=sli_tasks,
                                     task_count=len(taskset_tasks),
                                     sli_count=len(sli_tasks),
-                                    codecollection_id=collection.id,
+                                    plugin_id=plugin.id,
                                     runbook_source_url=runbook_source_url,
                                     runbook_path=f"codebundles/{bundle_name}/runbook.robot" if has_runbook else f"codebundles/{bundle_name}/sli.robot",
                                     sli_path=f"codebundles/{bundle_name}/sli.robot" if has_sli else None,
@@ -290,17 +334,22 @@ async def trigger_data_population(token: str = Depends(verify_admin_token)):
                             logger.error(f"Failed to parse codebundle {bundle_name}: {parse_err}")
                             continue
                     
+                    # Retire legacy codebundles removed from the repo.
+                    deactivate_stale_codebundles(db, plugin, list(legacy_active_slugs))
                     db.commit()
                     
                 except Exception as coll_err:
-                    logger.error(f"Failed to process collection {collection_data.get('slug', 'unknown')}: {coll_err}")
+                    logger.error(f"Failed to process collection {spec.slug or 'unknown'}: {coll_err}")
                     continue
         
         db.commit()
         
         result = {
             "status": "success",
-            "collections_synced": collections_synced,
+            # `plugins_synced` is canonical; `collections_synced` is the
+            # legacy alias, removed in the release after this one.
+            "plugins_synced": plugins_synced,
+            "collections_synced": plugins_synced,
             "codebundles_created": codebundles_created,
             "codebundles_updated": codebundles_updated,
             "total_codebundles": codebundles_created + codebundles_updated
@@ -326,13 +375,13 @@ async def get_population_status(token: str = Depends(verify_admin_token)):
     """Get current population status and statistics"""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, Codebundle
+        from app.models import Plugin, Codebundle
         
         db = SessionLocal()
         try:
             from sqlalchemy import func
             
-            collections_count = db.query(CodeCollection).count()
+            plugins_count = db.query(Plugin).count()
             codebundles_count = db.query(Codebundle).count()
             # Count tasks using authoritative integer fields (consistent with stats endpoint)
             stats = db.query(
@@ -342,7 +391,10 @@ async def get_population_status(token: str = Depends(verify_admin_token)):
             tasks_count = int(stats.total_tasks) + int(stats.total_slis)
             
             return {
-                "collections": collections_count,
+                # `plugins` is canonical; `collections` is the legacy alias,
+                # removed in the release after this one.
+                "plugins": plugins_count,
+                "collections": plugins_count,
                 "codebundles": codebundles_count,
                 "tasks": tasks_count,
                 "status": "ready"
@@ -360,8 +412,8 @@ async def clear_all_data(token: str = Depends(verify_admin_token)):
     try:
         from app.core.database import SessionLocal
         from app.models import (
-            CodeCollection, Codebundle, CodeCollectionVersion, VersionCodebundle,
-            CodeCollectionMetrics, SystemMetrics, RawRepositoryData, RawYamlData, 
+            Plugin, Codebundle, PluginVersion, VersionCodebundle,
+            PluginMetrics, SystemMetrics, RawRepositoryData, RawYamlData, 
             HelmChart, HelmChartVersion, HelmChartTemplate, AIConfiguration, 
             AIEnhancementLog, TaskExecution
         )
@@ -386,10 +438,10 @@ async def clear_all_data(token: str = Depends(verify_admin_token)):
             
             # Version-related tables
             db.query(VersionCodebundle).delete()
-            db.query(CodeCollectionVersion).delete()
+            db.query(PluginVersion).delete()
             
             # Metrics tables
-            db.query(CodeCollectionMetrics).delete()
+            db.query(PluginMetrics).delete()
             db.query(SystemMetrics).delete()
             
             # AI configuration
@@ -397,7 +449,7 @@ async def clear_all_data(token: str = Depends(verify_admin_token)):
             
             # Main tables
             db.query(Codebundle).delete()
-            db.query(CodeCollection).delete()
+            db.query(Plugin).delete()
             
             db.commit()
             
@@ -446,40 +498,44 @@ async def get_releases_status(token: str = Depends(verify_admin_token)):
     """Get version management status and statistics (versions are now automatically synced during collection indexing)"""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, CodeCollectionVersion, VersionCodebundle
+        from app.models import Plugin, PluginVersion, VersionCodebundle
         
         db = SessionLocal()
         try:
             # Get release statistics
-            total_collections = db.query(CodeCollection).filter(CodeCollection.is_active == True).count()
-            collections_with_versions = db.query(CodeCollection).join(CodeCollectionVersion).distinct().count()
-            total_versions = db.query(CodeCollectionVersion).filter(CodeCollectionVersion.is_active == True).count()
+            total_collections = db.query(Plugin).filter(Plugin.is_active == True).count()
+            collections_with_versions = db.query(Plugin).join(PluginVersion).distinct().count()
+            total_versions = db.query(PluginVersion).filter(PluginVersion.is_active == True).count()
             total_version_codebundles = db.query(VersionCodebundle).count()
             
             # Get latest versions
-            latest_versions = db.query(CodeCollectionVersion).filter(
-                CodeCollectionVersion.is_latest == True,
-                CodeCollectionVersion.is_active == True
+            latest_versions = db.query(PluginVersion).filter(
+                PluginVersion.is_latest == True,
+                PluginVersion.is_active == True
             ).count()
             
             # Get prerelease count
-            prereleases = db.query(CodeCollectionVersion).filter(
-                CodeCollectionVersion.is_prerelease == True,
-                CodeCollectionVersion.is_active == True
+            prereleases = db.query(PluginVersion).filter(
+                PluginVersion.is_prerelease == True,
+                PluginVersion.is_active == True
             ).count()
             
             # Get version type counts
-            main_versions = db.query(CodeCollectionVersion).filter(
-                CodeCollectionVersion.version_type == 'main',
-                CodeCollectionVersion.is_active == True
+            main_versions = db.query(PluginVersion).filter(
+                PluginVersion.version_type == 'main',
+                PluginVersion.is_active == True
             ).count()
             
-            tag_versions = db.query(CodeCollectionVersion).filter(
-                CodeCollectionVersion.version_type == 'tag',
-                CodeCollectionVersion.is_active == True
+            tag_versions = db.query(PluginVersion).filter(
+                PluginVersion.version_type == 'tag',
+                PluginVersion.is_active == True
             ).count()
             
             return {
+                # `plugin*`/`plugins_*` are canonical; `collection*` are the
+                # legacy aliases, removed in the release after this one.
+                "total_plugins": total_collections,
+                "plugins_with_versions": collections_with_versions,
                 "total_collections": total_collections,
                 "collections_with_versions": collections_with_versions,
                 "total_versions": total_versions,
@@ -551,12 +607,13 @@ async def get_ai_enhancement_status(token: str = Depends(verify_admin_token)):
 async def run_ai_enhancement(
     token: str = Depends(verify_admin_token),
     limit: int = 10,
-    collection_slug: str = None
+    collection_slug: str = None,  # legacy alias for plugin_slug
+    plugin_slug: str = None
 ):
     """Trigger AI enhancement for pending codebundles - queues tasks for workers"""
     try:
         from app.core.database import SessionLocal
-        from app.models import Codebundle, CodeCollection
+        from app.models import Codebundle, Plugin
         from app.services.ai_service import AIEnhancementService
         from app.tasks.ai_enhancement_tasks import enhance_codebundle_task
         
@@ -578,10 +635,11 @@ async def run_ai_enhancement(
                 (Codebundle.enhancement_status == 'failed')
             )
             
-            if collection_slug:
-                collection = db.query(CodeCollection).filter(CodeCollection.slug == collection_slug).first()
-                if collection:
-                    query = query.filter(Codebundle.codecollection_id == collection.id)
+            selected_slug = plugin_slug or collection_slug
+            if selected_slug:
+                plugin = db.query(Plugin).filter(Plugin.slug == selected_slug).first()
+                if plugin:
+                    query = query.filter(Codebundle.plugin_id == plugin.id)
             
             codebundles = query.limit(limit).all()
             

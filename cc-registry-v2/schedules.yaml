@@ -5,7 +5,7 @@
 schedules:
   # YAML Validation - Sync collections from YAML to ensure all entries exist in database
   - name: validate-yaml-seed-daily
-    task: app.tasks.registry_tasks.sync_all_collections_task
+    task: app.tasks.registry_tasks.sync_all_plugins_task
     description: Sync YAML entries into database (validates all collections exist)
     schedule_type: crontab
     crontab:
@@ -47,7 +47,7 @@ schedules:
   # =============================================================================
 
   - name: sync-collections-manual
-    task: app.tasks.registry_tasks.sync_all_collections_task
+    task: app.tasks.registry_tasks.sync_all_plugins_task
     description: "[MANUAL] Sync all collections from repos"
     schedule_type: crontab
     crontab:
@@ -56,7 +56,7 @@ schedules:
     enabled: false
 
   - name: parse-codebundles-manual
-    task: app.tasks.registry_tasks.parse_all_codebundles_task
+    task: app.tasks.registry_tasks.parse_all_plugins_task
     description: "[MANUAL] Parse all codebundles from repos"
     schedule_type: crontab
     crontab:
@@ -83,7 +83,7 @@ schedules:
   # HTTP listing per CC), so we run it frequently.
 
   - name: sync-image-tags
-    task: app.tasks.image_sync_tasks.sync_image_tags_task
+    task: app.tasks.image_sync_tasks.sync_plugin_image_tags_task
     description: "Poll OCI registries for each CC and refresh the image catalog"
     schedule_type: interval
     interval:

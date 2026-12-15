@@ -8,6 +8,12 @@ Also adds a `visibility` column on `codecollections` so a CC can be tracked
 for image consumption but kept out of the public registry website / MCP /
 AI search (e.g. customer-private, internal, deprecated CCs).
 
+NOTE (2026-12-15): This migration predates the CodeCollection -> Plugin
+rename (migration 005). Every statement is now guarded on table existence so
+that on a fresh database — where `Base.metadata.create_all()` has already
+created the renamed `plugin_versions` / `plugins` tables — this migration is
+a no-op instead of failing on a missing `codecollection_versions` relation.
+
 Revision ID: 004
 Revises: 003
 Create Date: 2026-05-11
@@ -29,7 +35,8 @@ def upgrade() -> None:
         """
         DO $$
         BEGIN
-            IF NOT EXISTS (
+            IF to_regclass('codecollection_versions') IS NOT NULL
+               AND NOT EXISTS (
                 SELECT 1 FROM information_schema.columns
                 WHERE table_name = 'codecollection_versions'
                   AND column_name = 'image_registry'
@@ -49,8 +56,13 @@ def upgrade() -> None:
     # Index for PAPI's "latest ref for this CC" lookups.
     op.execute(
         """
-        CREATE INDEX IF NOT EXISTS ix_ccv_collection_image_tag
-            ON codecollection_versions (codecollection_id, image_tag);
+        DO $$
+        BEGIN
+            IF to_regclass('codecollection_versions') IS NOT NULL THEN
+                CREATE INDEX IF NOT EXISTS ix_ccv_collection_image_tag
+                    ON codecollection_versions (codecollection_id, image_tag);
+            END IF;
+        END $$;
         """
     )
 
@@ -59,7 +71,8 @@ def upgrade() -> None:
         """
         DO $$
         BEGIN
-            IF NOT EXISTS (
+            IF to_regclass('codecollections') IS NOT NULL
+               AND NOT EXISTS (
                 SELECT 1 FROM information_schema.columns
                 WHERE table_name = 'codecollections'
                   AND column_name = 'visibility'
@@ -72,25 +85,44 @@ def upgrade() -> None:
     )
     op.execute(
         """
-        CREATE INDEX IF NOT EXISTS ix_cc_visibility
-            ON codecollections (visibility);
+        DO $$
+        BEGIN
+            IF to_regclass('codecollections') IS NOT NULL THEN
+                CREATE INDEX IF NOT EXISTS ix_cc_visibility
+                    ON codecollections (visibility);
+            END IF;
+        END $$;
         """
     )
 
 
 def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS ix_cc_visibility")
-    op.execute("ALTER TABLE codecollections DROP COLUMN IF EXISTS visibility")
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF to_regclass('codecollections') IS NOT NULL THEN
+                ALTER TABLE codecollections DROP COLUMN IF EXISTS visibility;
+            END IF;
+        END $$;
+        """
+    )
 
     op.execute("DROP INDEX IF EXISTS ix_ccv_collection_image_tag")
     op.execute(
         """
-        ALTER TABLE codecollection_versions
-            DROP COLUMN IF EXISTS image_built_at,
-            DROP COLUMN IF EXISTS rt_revision,
-            DROP COLUMN IF EXISTS commit_hash,
-            DROP COLUMN IF EXISTS image_digest,
-            DROP COLUMN IF EXISTS image_tag,
-            DROP COLUMN IF EXISTS image_registry;
+        DO $$
+        BEGIN
+            IF to_regclass('codecollection_versions') IS NOT NULL THEN
+                ALTER TABLE codecollection_versions
+                    DROP COLUMN IF EXISTS image_built_at,
+                    DROP COLUMN IF EXISTS rt_revision,
+                    DROP COLUMN IF EXISTS commit_hash,
+                    DROP COLUMN IF EXISTS image_digest,
+                    DROP COLUMN IF EXISTS image_tag,
+                    DROP COLUMN IF EXISTS image_registry;
+            END IF;
+        END $$;
         """
     )

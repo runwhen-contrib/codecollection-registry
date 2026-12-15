@@ -46,8 +46,8 @@ export const trackEvent = (
 /**
  * Track codebundle views
  */
-export const trackCodebundleView = (codebundleSlug: string, collectionSlug: string) => {
-  trackEvent('view_codebundle', 'Codebundle', `${collectionSlug}/${codebundleSlug}`);
+export const trackCodebundleView = (codebundleSlug: string, pluginSlug: string) => {
+  trackEvent('view_codebundle', 'Codebundle', `${pluginSlug}/${codebundleSlug}`);
 };
 
 /**

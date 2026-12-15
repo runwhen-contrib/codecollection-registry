@@ -27,11 +27,11 @@ class RawRepositoryData(Base):
     file_path = Column(String(500), nullable=False)
     file_content = Column(Text, nullable=False)
     file_type = Column(String(50), nullable=False)  # e.g., "robot", "yaml", "json"
-    version_id = Column(Integer, ForeignKey("codecollection_versions.id"), nullable=True, index=True)
+    version_id = Column(Integer, ForeignKey("plugin_versions.id"), nullable=True, index=True)
     is_processed = Column(Boolean, default=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     
     # Relationships
-    version = relationship("CodeCollectionVersion", back_populates="raw_files")
+    version = relationship("PluginVersion", back_populates="raw_files")
 

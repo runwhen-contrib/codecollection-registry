@@ -216,7 +216,7 @@ class EnhancedAIService:
             "support_tags": codebundle.support_tags or [],
             "platform": codebundle.discovery_platform or "Generic",
             "resource_types": codebundle.discovery_resource_types or [],
-            "codecollection_name": getattr(codebundle.codecollection, 'name', 'Unknown') if codebundle.codecollection else "Unknown",
+            "codecollection_name": getattr(codebundle.plugin, 'name', 'Unknown') if codebundle.plugin else "Unknown",
             
             # Actual code content
             "robot_content": robot_content,
@@ -234,12 +234,12 @@ class EnhancedAIService:
         """Get the actual robot file content"""
         try:
             # Check if codecollection is loaded
-            if not codebundle.codecollection:
+            if not codebundle.plugin:
                 logger.warning(f"CodeBundle {codebundle.slug} has no codecollection relationship loaded")
                 return None
             
             # Get collection slug safely
-            collection_slug = getattr(codebundle.codecollection, 'slug', None)
+            collection_slug = getattr(codebundle.plugin, 'slug', None)
             if not collection_slug:
                 logger.warning(f"CodeBundle {codebundle.slug} codecollection has no slug attribute")
                 return None
@@ -273,12 +273,12 @@ class EnhancedAIService:
         """Get all files related to this codebundle"""
         try:
             # Check if codecollection is loaded
-            if not codebundle.codecollection:
+            if not codebundle.plugin:
                 logger.warning(f"CodeBundle {codebundle.slug} has no codecollection relationship loaded")
                 return []
             
             # Get collection slug safely
-            collection_slug = getattr(codebundle.codecollection, 'slug', None)
+            collection_slug = getattr(codebundle.plugin, 'slug', None)
             if not collection_slug:
                 logger.warning(f"CodeBundle {codebundle.slug} codecollection has no slug attribute")
                 return []
@@ -385,7 +385,7 @@ Return response as JSON with keys: enhanced_description, access_level, iam_requi
         platform = context.get('platform', 'Generic')
         actual_tasks = context.get('actual_tasks', [])
         robot_content = context.get('robot_content', '')
-        collection = context.get('codecollection_name', 'Unknown')
+        plugin = context.get('codecollection_name', 'Unknown')
         
         # Analyze content for detailed keywords and patterns
         content_lower = f"{name} {robot_content} {' '.join(actual_tasks)}".lower()

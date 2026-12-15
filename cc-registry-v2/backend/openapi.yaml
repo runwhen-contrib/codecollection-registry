@@ -8,20 +8,34 @@ info:
 
     ## Terminology
 
-    The API path segments and JSON schemas still use the legacy vocabulary for
-    backward compatibility — internal/external clients depend on these identifiers.
-    The new user-facing vocabulary maps as follows:
+    The Plugin layer is now canonical as `Plugin` (`plugins` table, `plugin_id`,
+    `/api/v1/plugins*`); the previous `CodeCollection` names/paths are kept as
+    deprecated aliases for one release. The remaining API path segments and
+    JSON schemas still use the legacy vocabulary for backward compatibility —
+    internal/external clients depend on these identifiers. The new user-facing
+    vocabulary maps as follows:
 
-    | API path / JSON field (legacy, unchanged) | New display name |
+    | API path / JSON field | New display name |
     |---|---|
+    | `/api/v1/plugins*`, `plugin_id`, `plugins` table | **Plugin** (renamed from CodeCollection) |
     | `/api/v1/codebundles`, `codebundles[]`, `codebundle` | **Skill Template** |
     | `/api/v1/registry/tasks`, `tasks[]`, `task` | **Tool** |
     | `type: "TaskSet"`, `/api/v1/tasksets` | **Runbook** (on-demand Tool) |
     | `type: "SLI"`, `slis[]` | **Monitor** (scheduled Tool, 0-1 numeric output) |
-    | `codecollections[]`, `/api/v1/codecollections` | **CodeCollection** (unchanged) |
 
     Treat the two vocabularies as synonyms. Endpoint summaries below use the
-    new vocabulary where it adds clarity; paths and schemas are stable.
+    new vocabulary where it adds clarity.
+
+    ## Deprecated aliases
+
+    The historical plugin paths remain callable and return a `Deprecation: true`
+    response header. They are documented below with `deprecated: true`:
+
+    - `/api/v1/registry/collections*` → `/api/v1/plugins*`
+    - `/api/v1/collections/{slug}/codebundles/{slug}` → `/api/v1/plugins/{slug}/skills/{slug}`
+    - `/api/v1/catalog/codecollections*` → `/api/v1/catalog/plugins*`
+    - `/api/v1/admin/collections*` → `/api/v1/admin/plugins*`
+    - `/api/v1/admin/inventory/collections*` → `/api/v1/admin/inventory/plugins*`
 
     ## Architecture
 
@@ -38,7 +52,7 @@ info:
     ## Data Flow
 
     ```
-    codecollections.yaml → Seed → Sync (git clone) → Parse (Skill Templates) → Enhance (AI) → Serve
+    plugins.yaml (legacy: codecollections.yaml) → Seed → Sync (git clone) → Parse (Skill Templates) → Enhance (AI) → Serve
     ```
 
   version: 2.0.0
@@ -126,15 +140,15 @@ paths:
   # =========================================================================
   # Registry (public)
   # =========================================================================
-  /api/v1/registry/collections:
+  /api/v1/plugins:
     get:
       tags: [Registry]
-      summary: List all collections
-      description: Returns all codecollections with codebundle counts and statistics.
-      operationId: listCollections
+      summary: List all plugins
+      description: Returns all plugins with codebundle counts and statistics.
+      operationId: listPlugins
       responses:
         "200":
-          description: Collection list
+          description: Plugin list
           content:
             application/json:
               schema:
@@ -142,22 +156,58 @@ paths:
                 items:
                   $ref: "#/components/schemas/CollectionWithStats"
 
-  /api/v1/registry/collections/{collection_slug}:
+  /api/v1/registry/collections:
     get:
       tags: [Registry]
-      summary: Get collection by slug
-      operationId: getCollection
-      parameters:
-        - $ref: "#/components/parameters/CollectionSlug"
+      summary: List all collections (deprecated)
+      description: Deprecated alias for `GET /api/v1/plugins`.
+      deprecated: true
+      operationId: listCollections
       responses:
         "200":
-          description: Collection details
+          description: Plugin list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CollectionWithStats"
+
+  /api/v1/plugins/{plugin_slug}:
+    get:
+      tags: [Registry]
+      summary: Get plugin by slug
+      operationId: getPlugin
+      parameters:
+        - $ref: "#/components/parameters/PluginSlug"
+      responses:
+        "200":
+          description: Plugin details
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/CollectionWithStats"
         "404":
-          description: Collection not found
+          description: Plugin not found
+
+  /api/v1/registry/collections/{collection_slug}:
+    get:
+      tags: [Registry]
+      summary: Get collection by slug (deprecated)
+      description: Deprecated alias for `GET /api/v1/plugins/{plugin_slug}`.
+      deprecated: true
+      operationId: getCollection
+      parameters:
+        - $ref: "#/components/parameters/CollectionSlug"
+      responses:
+        "200":
+          description: Plugin details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CollectionWithStats"
+        "404":
+          description: Plugin not found
 
   /api/v1/codebundles:
     get:
@@ -182,6 +232,11 @@ paths:
         - name: collection_id
           in: query
           schema: { type: integer }
+          description: Filter by collection ID (legacy alias for `plugin_id`)
+        - name: plugin_id
+          in: query
+          schema: { type: integer }
+          description: Filter by plugin ID
         - name: tags
           in: query
           schema: { type: string }
@@ -215,10 +270,33 @@ paths:
                   pagination:
                     $ref: "#/components/schemas/Pagination"
 
-  /api/v1/collections/{collection_slug}/codebundles/{codebundle_slug}:
+  /api/v1/plugins/{plugin_slug}/skills/{skill_slug}:
     get:
       tags: [Registry]
       summary: Get Skill Template (codebundle) by slug
+      operationId: getSkill
+      parameters:
+        - $ref: "#/components/parameters/PluginSlug"
+        - name: skill_slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Full Skill Template details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodeBundleFull"
+        "404":
+          description: Skill Template (codebundle) not found
+
+  /api/v1/collections/{collection_slug}/codebundles/{codebundle_slug}:
+    get:
+      tags: [Registry]
+      summary: Get Skill Template (codebundle) by slug (deprecated)
+      description: Deprecated alias for `GET /api/v1/plugins/{plugin_slug}/skills/{skill_slug}`.
+      deprecated: true
       operationId: getCodebundle
       parameters:
         - $ref: "#/components/parameters/CollectionSlug"
@@ -257,6 +335,11 @@ paths:
         - name: collection_slug
           in: query
           schema: { type: string }
+          description: Filter by collection slug (legacy alias for `plugin_slug`)
+        - name: plugin_slug
+          in: query
+          schema: { type: string }
+          description: Filter by plugin slug
         - name: limit
           in: query
           schema: { type: integer, default: 100 }
@@ -619,10 +702,91 @@ paths:
   # =========================================================================
   # Versions
   # =========================================================================
+  /api/v1/plugins/{plugin_slug}/versions:
+    get:
+      tags: [Versions]
+      summary: List plugin versions
+      operationId: listPluginVersions
+      parameters:
+        - $ref: "#/components/parameters/PluginSlug"
+        - name: include_inactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Version list
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/plugins/{plugin_slug}/versions/{version_name}:
+    get:
+      tags: [Versions]
+      summary: Get specific plugin version
+      operationId: getPluginVersion
+      parameters:
+        - $ref: "#/components/parameters/PluginSlug"
+        - name: version_name
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Version details
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/plugins/{plugin_slug}/latest-version:
+    get:
+      tags: [Versions]
+      summary: Get latest plugin version
+      operationId: latestPluginVersion
+      parameters:
+        - $ref: "#/components/parameters/PluginSlug"
+        - name: version_type
+          in: query
+          schema: { type: string, enum: [tag, branch, main] }
+      responses:
+        "200":
+          description: Latest version
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/plugins/{plugin_slug}/versions/{version_name}/skills:
+    get:
+      tags: [Versions]
+      summary: Skills in a plugin version
+      operationId: versionSkills
+      parameters:
+        - $ref: "#/components/parameters/PluginSlug"
+        - name: version_name
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        "200":
+          description: Codebundles (Skills) in this version
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: object }
+                  codebundles: { type: array, items: { type: object } }
+
   /api/v1/registry/collections-with-versions:
     get:
       tags: [Versions]
-      summary: Collections with versions
+      summary: Collections with versions (deprecated)
+      deprecated: true
       operationId: collectionsWithVersions
       parameters:
         - name: limit
@@ -641,7 +805,9 @@ paths:
   /api/v1/registry/collections/{collection_slug}/versions:
     get:
       tags: [Versions]
-      summary: List collection versions
+      summary: List collection versions (deprecated)
+      description: Deprecated alias for `GET /api/v1/plugins/{plugin_slug}/versions`.
+      deprecated: true
       operationId: listVersions
       parameters:
         - $ref: "#/components/parameters/CollectionSlug"
@@ -658,7 +824,8 @@ paths:
   /api/v1/registry/collections/{collection_slug}/versions/{version_name}:
     get:
       tags: [Versions]
-      summary: Get specific version
+      summary: Get specific version (deprecated)
+      deprecated: true
       operationId: getVersion
       parameters:
         - $ref: "#/components/parameters/CollectionSlug"
@@ -676,7 +843,8 @@ paths:
   /api/v1/registry/collections/{collection_slug}/latest-version:
     get:
       tags: [Versions]
-      summary: Get latest version
+      summary: Get latest version (deprecated)
+      deprecated: true
       operationId: latestVersion
       parameters:
         - $ref: "#/components/parameters/CollectionSlug"
@@ -693,7 +861,9 @@ paths:
   /api/v1/registry/collections/{collection_slug}/versions/{version_name}/codebundles:
     get:
       tags: [Versions]
-      summary: Codebundles in version
+      summary: Codebundles in version (deprecated)
+      description: Deprecated alias for `GET /api/v1/plugins/{plugin_slug}/versions/{version_name}/skills`.
+      deprecated: true
       operationId: versionCodebundles
       parameters:
         - $ref: "#/components/parameters/CollectionSlug"
@@ -717,6 +887,219 @@ paths:
                 properties:
                   version: { type: object }
                   codebundles: { type: array, items: { type: object } }
+
+  # =========================================================================
+  # Plugin Catalog (PAPI-facing, read-only)
+  # =========================================================================
+  /api/v1/catalog/plugins:
+    get:
+      tags: [Catalog]
+      summary: List every plugin PAPI may need to resolve
+      operationId: catalogListPlugins
+      parameters:
+        - name: visibility
+          in: query
+          schema: { type: string, enum: [public, hidden] }
+        - name: only_with_image
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Catalog entries
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/catalog/plugins/{slug}:
+    get:
+      tags: [Catalog]
+      summary: Get a plugin catalog entry
+      operationId: catalogGetPlugin
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Catalog entry with refs
+          content:
+            application/json:
+              schema: { type: object }
+        "404": { description: Unknown plugin }
+
+  /api/v1/catalog/plugins/{slug}/refs:
+    get:
+      tags: [Catalog]
+      summary: List image refs for a plugin
+      operationId: catalogListRefs
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: include_inactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Image refs
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/catalog/plugins/{slug}/refs/{ref}:
+    get:
+      tags: [Catalog]
+      summary: Get one image ref for a plugin
+      operationId: catalogGetRef
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: ref
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Image ref
+          content:
+            application/json:
+              schema: { type: object }
+        "404": { description: No image for slug@ref }
+
+  /api/v1/catalog/plugins/{slug}/resolve:
+    get:
+      tags: [Catalog]
+      summary: Resolve a pointer or git ref to a concrete image
+      operationId: catalogResolvePlugin
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: pointer
+          in: query
+          schema: { type: string, enum: [latest, stable] }
+        - name: ref
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Resolved image
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/catalog/codecollections:
+    get:
+      tags: [Catalog]
+      summary: List every codecollection PAPI may need to resolve (deprecated)
+      description: Deprecated alias for `GET /api/v1/catalog/plugins`.
+      deprecated: true
+      operationId: catalogListCodecollections
+      parameters:
+        - name: visibility
+          in: query
+          schema: { type: string, enum: [public, hidden] }
+        - name: only_with_image
+          in: query
+          schema: { type: boolean, default: true }
+      responses:
+        "200":
+          description: Catalog entries
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/catalog/codecollections/{slug}:
+    get:
+      tags: [Catalog]
+      summary: Get a codecollection catalog entry (deprecated)
+      deprecated: true
+      operationId: catalogGetCodecollection
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Catalog entry with refs
+          content:
+            application/json:
+              schema: { type: object }
+        "404": { description: Unknown plugin }
+
+  /api/v1/catalog/codecollections/{slug}/refs:
+    get:
+      tags: [Catalog]
+      summary: List image refs for a codecollection (deprecated)
+      deprecated: true
+      operationId: catalogListCodecollectionRefs
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: include_inactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Image refs
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/catalog/codecollections/{slug}/refs/{ref}:
+    get:
+      tags: [Catalog]
+      summary: Get one image ref for a codecollection (deprecated)
+      deprecated: true
+      operationId: catalogGetCodecollectionRef
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: ref
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Image ref
+          content:
+            application/json:
+              schema: { type: object }
+        "404": { description: No image for slug@ref }
+
+  /api/v1/catalog/codecollections/{slug}/resolve:
+    get:
+      tags: [Catalog]
+      summary: Resolve a pointer or git ref to a concrete image (deprecated)
+      deprecated: true
+      operationId: catalogResolveCodecollection
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+        - name: pointer
+          in: query
+          schema: { type: string, enum: [latest, stable] }
+        - name: ref
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Resolved image
+          content:
+            application/json:
+              schema: { type: object }
 
   # =========================================================================
   # Helm Charts
@@ -905,10 +1288,152 @@ paths:
   # =========================================================================
   # Admin - Collections CRUD
   # =========================================================================
+  /api/v1/admin/plugins:
+    get:
+      tags: [Admin - Plugins]
+      summary: List plugins (admin)
+      operationId: adminListPlugins
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: skip
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100 }
+        - name: include_inactive
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Plugin list
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/CollectionWithStats" } }
+    post:
+      tags: [Admin - Plugins]
+      summary: Create plugin
+      operationId: createPlugin
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CollectionCreate"
+      responses:
+        "200":
+          description: Created plugin
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionWithStats" }
+
+  /api/v1/admin/plugins/{plugin_id}:
+    get:
+      tags: [Admin - Plugins]
+      summary: Get plugin by ID (admin)
+      operationId: adminGetPlugin
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Plugin details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionWithStats" }
+    put:
+      tags: [Admin - Plugins]
+      summary: Update plugin
+      operationId: updatePlugin
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CollectionUpdate"
+      responses:
+        "200":
+          description: Updated plugin
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CollectionWithStats" }
+    delete:
+      tags: [Admin - Plugins]
+      summary: Delete plugin
+      operationId: deletePlugin
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: integer }
+        - name: hard_delete
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Deletion confirmation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  plugin_slug: { type: string }
+                  collection_slug: { type: string }
+
+  /api/v1/admin/plugins/{plugin_id}/sync:
+    post:
+      tags: [Admin - Plugins]
+      summary: Sync plugin from git
+      operationId: syncPlugin
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Sync task submitted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskSubmitted" }
+
+  /api/v1/admin/plugins/{plugin_id}/parse:
+    post:
+      tags: [Admin - Plugins]
+      summary: Parse plugin codebundles
+      operationId: parsePlugin
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Parse task submitted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskSubmitted" }
+
   /api/v1/admin/collections:
     get:
       tags: [Admin - Collections]
-      summary: List collections (admin)
+      summary: List collections (admin, deprecated)
+      description: Deprecated alias for `GET /api/v1/admin/plugins`.
+      deprecated: true
       operationId: adminListCollections
       security: [{ BearerAuth: [] }]
       parameters:
@@ -923,13 +1448,14 @@ paths:
           schema: { type: boolean, default: false }
       responses:
         "200":
-          description: Collection list
+          description: Plugin list
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/CollectionWithStats" } }
     post:
       tags: [Admin - Collections]
-      summary: Create collection
+      summary: Create collection (deprecated)
+      deprecated: true
       operationId: createCollection
       security: [{ BearerAuth: [] }]
       requestBody:
@@ -940,7 +1466,7 @@ paths:
               $ref: "#/components/schemas/CollectionCreate"
       responses:
         "200":
-          description: Created collection
+          description: Created plugin
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CollectionWithStats" }
@@ -948,7 +1474,8 @@ paths:
   /api/v1/admin/collections/{collection_id}:
     get:
       tags: [Admin - Collections]
-      summary: Get collection by ID (admin)
+      summary: Get collection by ID (admin, deprecated)
+      deprecated: true
       operationId: adminGetCollection
       security: [{ BearerAuth: [] }]
       parameters:
@@ -958,13 +1485,14 @@ paths:
           schema: { type: integer }
       responses:
         "200":
-          description: Collection details
+          description: Plugin details
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CollectionWithStats" }
     put:
       tags: [Admin - Collections]
-      summary: Update collection
+      summary: Update collection (deprecated)
+      deprecated: true
       operationId: updateCollection
       security: [{ BearerAuth: [] }]
       parameters:
@@ -980,13 +1508,14 @@ paths:
               $ref: "#/components/schemas/CollectionUpdate"
       responses:
         "200":
-          description: Updated collection
+          description: Updated plugin
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CollectionWithStats" }
     delete:
       tags: [Admin - Collections]
-      summary: Delete collection
+      summary: Delete collection (deprecated)
+      deprecated: true
       operationId: deleteCollection
       security: [{ BearerAuth: [] }]
       parameters:
@@ -1011,7 +1540,8 @@ paths:
   /api/v1/admin/collections/{collection_id}/sync:
     post:
       tags: [Admin - Collections]
-      summary: Sync collection from git
+      summary: Sync collection from git (deprecated)
+      deprecated: true
       operationId: syncCollection
       security: [{ BearerAuth: [] }]
       parameters:
@@ -1029,7 +1559,8 @@ paths:
   /api/v1/admin/collections/{collection_id}/parse:
     post:
       tags: [Admin - Collections]
-      summary: Parse collection codebundles
+      summary: Parse collection codebundles (deprecated)
+      deprecated: true
       operationId: parseCollection
       security: [{ BearerAuth: [] }]
       parameters:
@@ -1106,6 +1637,10 @@ paths:
         - name: collection_slug
           in: query
           schema: { type: string }
+          description: Filter by plugin slug (legacy alias for `plugin_slug`)
+        - name: plugin_slug
+          in: query
+          schema: { type: string }
         - name: enhancement_status
           in: query
           schema: { type: string }
@@ -1122,10 +1657,50 @@ paths:
             application/json:
               schema: { type: array, items: { type: object } }
 
+  /api/v1/admin/inventory/plugins:
+    get:
+      tags: [Admin - Inventory]
+      summary: Plugin inventory
+      operationId: inventoryPlugins
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50 }
+        - name: offset
+          in: query
+          schema: { type: integer, default: 0 }
+      responses:
+        "200":
+          description: Plugin inventory
+          content:
+            application/json:
+              schema: { type: array, items: { type: object } }
+
+  /api/v1/admin/inventory/plugins/{plugin_id}:
+    get:
+      tags: [Admin - Inventory]
+      summary: Plugin inventory detail
+      operationId: inventoryPluginDetails
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Plugin inventory detail
+          content:
+            application/json:
+              schema: { type: object }
+
   /api/v1/admin/inventory/collections:
     get:
       tags: [Admin - Inventory]
-      summary: Collection inventory
+      summary: Collection inventory (deprecated)
+      description: Deprecated alias for `GET /api/v1/admin/inventory/plugins`.
+      deprecated: true
       operationId: inventoryCollections
       security: [{ BearerAuth: [] }]
       parameters:
@@ -1137,10 +1712,29 @@ paths:
           schema: { type: integer, default: 0 }
       responses:
         "200":
-          description: Collection inventory
+          description: Plugin inventory
           content:
             application/json:
               schema: { type: array, items: { type: object } }
+
+  /api/v1/admin/inventory/collections/{plugin_id}:
+    get:
+      tags: [Admin - Inventory]
+      summary: Collection inventory detail (deprecated)
+      deprecated: true
+      operationId: inventoryCollectionDetails
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: plugin_id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Plugin inventory detail
+          content:
+            application/json:
+              schema: { type: object }
 
   /api/v1/admin/inventory/codebundles/{codebundle_id}:
     get:
@@ -1290,7 +1884,7 @@ paths:
       parameters:
         - name: yaml_file_path
           in: query
-          schema: { type: string, default: /app/codecollections.yaml }
+          schema: { type: string, default: /app/plugins.yaml }
       responses:
         "200":
           description: Task submitted
@@ -1697,13 +2291,20 @@ components:
       description: Admin token (must start with `admin-`)
 
   parameters:
+    PluginSlug:
+      name: plugin_slug
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Plugin slug identifier
     CollectionSlug:
       name: collection_slug
       in: path
       required: true
       schema:
         type: string
-      description: Collection slug identifier
+      description: Collection slug identifier (deprecated alias for PluginSlug)
 
   schemas:
     Pagination:

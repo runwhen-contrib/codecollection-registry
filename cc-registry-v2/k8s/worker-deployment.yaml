@@ -39,6 +39,10 @@ spec:
           value: /etc/cc-registry/schedules/schedules.yaml
         - name: SOURCES_FILE
           value: /etc/cc-registry/sources/sources.yaml
+        # Config file is baked into the image at /app/plugins.yaml. The legacy
+        # ConfigMap-based CODECOLLECTIONS_FILE value may stay for one release.
+        - name: PLUGIN_SOURCES_FILE
+          value: /app/plugins.yaml
         envFrom:
         # Load all database and Redis configuration (supports both URL and component-based config)
         - secretRef:

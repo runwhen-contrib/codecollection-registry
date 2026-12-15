@@ -34,27 +34,27 @@ import {
   CheckCircle as CheckCircleIcon,
 } from '@mui/icons-material';
 import { Link } from 'react-router-dom';
-import { apiService, CodeCollection, CodeCollectionVersion } from '../services/api';
+import { apiService, Plugin } from '../services/api';
 
-const CodeCollections: React.FC = () => {
-  const [collections, setCollections] = useState<CodeCollection[]>([]);
+const Plugins: React.FC = () => {
+  const [plugins, setPlugins] = useState<Plugin[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        // Try to get collections with versions first, fallback to regular collections
+        // Try to get plugins with versions first, fallback to regular plugins
         try {
-          const collectionsWithVersions = await apiService.getCollectionsWithVersions();
-          setCollections(collectionsWithVersions);
+          const pluginsWithVersions = await apiService.getPluginsWithVersions();
+          setPlugins(pluginsWithVersions);
         } catch (versionError) {
-          console.warn('Failed to load versions, falling back to basic collections:', versionError);
-          const collectionsData = await apiService.getCodeCollections();
-          setCollections(collectionsData);
+          console.warn('Failed to load versions, falling back to basic plugins:', versionError);
+          const pluginsData = await apiService.getPlugins();
+          setPlugins(pluginsData);
         }
       } catch (err) {
-        setError('Failed to load collections');
+        setError('Failed to load plugins');
         console.error('Error fetching data:', err);
       } finally {
         setLoading(false);
@@ -86,10 +86,10 @@ const CodeCollections: React.FC = () => {
       {/* Header */}
       <Box sx={{ mb: 4 }}>
         <Typography variant="h4" sx={{ mb: 1, fontWeight: 600 }}>
-          CodeCollections
+          Plugins
         </Typography>
         <Typography variant="body1" color="text.secondary">
-          Browse and explore automation code collections from the RunWhen community
+          Browse platform integrations and diagnostic/remediation skills
         </Typography>
       </Box>
 
@@ -102,9 +102,11 @@ const CodeCollections: React.FC = () => {
         },
         gap: 3 
       }}>
-        {collections.map((collection) => (
+        {plugins
+          .filter((plugin) => plugin.slug !== 'misc' && (!plugin.statistics || plugin.statistics.codebundle_count > 0))
+          .map((plugin) => (
           <Card
-            key={collection.id}
+            key={plugin.id}
             sx={{
               height: '100%',
               display: 'flex',
@@ -116,17 +118,17 @@ const CodeCollections: React.FC = () => {
               },
             }}
           >
-            {/* Collection Header */}
+            {/* Plugin Header */}
             <CardActionArea
               component={Link}
-              to={`/collections/${collection.slug}`}
+              to={`/plugins/${plugin.slug}`}
               sx={{ flexGrow: 1 }}
             >
               <CardContent>
                 <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
                   <Box
                     component="img"
-                    src={collection.owner_icon || 'https://assets-global.website-files.com/64f9646ad0f39e9ee5c116c4/659f80c7391d64a0ec2a840e_icon_rw-platform.svg'}
+                    src={plugin.owner_icon || 'https://assets-global.website-files.com/64f9646ad0f39e9ee5c116c4/659f80c7391d64a0ec2a840e_icon_rw-platform.svg'}
                     alt="Icon"
                     sx={{
                       width: 60,
@@ -139,10 +141,10 @@ const CodeCollections: React.FC = () => {
                   />
                   <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                     <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }} noWrap>
-                      {collection.name}
+                      {plugin.name}
                     </Typography>
                     <Typography variant="body2" color="text.secondary" noWrap>
-                      by {collection.owner}
+                      by {plugin.owner}
                     </Typography>
                   </Box>
                 </Box>
@@ -159,48 +161,37 @@ const CodeCollections: React.FC = () => {
                     minHeight: '3.6em',
                   }}
                 >
-                  {collection.description}
+                  {plugin.description}
                 </Typography>
 
                 {/* Statistics */}
-                {collection.statistics && (
+                {plugin.statistics && (
                   <Box sx={{ display: 'flex', gap: 2, mb: 2 }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                       <CodeIcon color="primary" fontSize="small" />
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {collection.statistics.codebundle_count}
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        CodeBundles
+                        {plugin.statistics.codebundle_count} Skills
                       </Typography>
                     </Box>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                       <TaskIcon color="primary" fontSize="small" />
                       <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                        {collection.statistics.total_tasks}
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        Tasks
+                        {plugin.statistics.total_tasks} Tasks
                       </Typography>
                     </Box>
                   </Box>
                 )}
 
-                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                  <Chip 
-                    label={collection.git_ref} 
-                    size="small" 
-                    variant="outlined"
-                  />
-                  {collection.versions && collection.versions.length > 0 && (
+                {plugin.versions && plugin.versions.length > 0 && (
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                     <Chip 
-                      label={`${collection.versions.length} version${collection.versions.length !== 1 ? 's' : ''}`} 
+                      label={`${plugin.versions.length} version${plugin.versions.length !== 1 ? 's' : ''}`} 
                       size="small" 
                       color="primary"
                       variant="outlined"
                     />
-                  )}
-                </Box>
+                  </Box>
+                )}
               </CardContent>
             </CardActionArea>
 
@@ -208,7 +199,7 @@ const CodeCollections: React.FC = () => {
             <CardContent sx={{ pt: 0, mt: 'auto' }}>
               <Button
                 component="a"
-                href={collection.git_url}
+                href={plugin.git_url}
                 target="_blank"
                 rel="noopener noreferrer"
                 variant="outlined"
@@ -224,14 +215,14 @@ const CodeCollections: React.FC = () => {
         ))}
       </Box>
 
-      {collections.length === 0 && !loading && (
+      {plugins.length === 0 && !loading && (
         <Card sx={{ p: 6, textAlign: 'center' }}>
           <CodeIcon sx={{ fontSize: '4rem', color: 'text.secondary', mb: 2 }} />
           <Typography variant="h5" sx={{ mb: 1, fontWeight: 600 }}>
-            No CodeCollections Found
+            No Plugins Found
           </Typography>
           <Typography variant="body1" color="text.secondary">
-            There are currently no CodeCollections available in the registry
+            There are currently no Plugins available in the registry
           </Typography>
         </Card>
       )}
@@ -239,4 +230,4 @@ const CodeCollections: React.FC = () => {
   );
 };
 
-export default CodeCollections;
+export default Plugins;

@@ -16,8 +16,16 @@ import requests
 
 from app.core.config import settings
 from app.core.database import SessionLocal
-from app.models import CodeCollection, Codebundle, RawRepositoryData
-from app.models.version import CodeCollectionVersion
+from app.core import plugin_sources as plugin_source_loader
+from app.models import Plugin, Codebundle, RawRepositoryData
+from app.models.version import PluginVersion
+from app.tasks.plugin_sync import (
+    clone_repository_cached,
+    deactivate_stale_codebundles,
+    iter_source_plugins,
+    parse_collection_plugin,
+    sync_plugin_collection,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -81,132 +89,151 @@ def _validate_git_url(git_url: str, collection_slug: str) -> Optional[str]:
         return f"git_url request failed: {type(e).__name__}: {e}"
 
 @celery_app.task(bind=True)
-def sync_all_collections_task(self):
+def sync_all_plugins_task(self):
     """
-    Sync all collections from YAML file:
-    - Load codecollections.yaml
-    - Create/update CodeCollection records in DB
-    - Clone repositories to temp directory for parsing
+    Sync every plugin in every configured source into Plugin rows.
+
+    Sources come from plugins.yaml (see app/core/plugin_sources.py). With
+    `discover: auto` every `plugins/*/plugin.yaml` in a repository becomes a
+    row; explicit entries and `overrides:` win over what the repository
+    declares. Repositories are cloned once per (git_url, git_ref) to walk
+    them.
 
     NOT updated here: `image_registry`. That field is not a column on
-    CodeCollection; image refs are stored per-version on
-    CodeCollectionVersion by `sync_image_tags_task`. That task reads
-    `image_registry` directly from codecollections.yaml on every run, so
-    edits to the YAML's `image_registry` field take effect the next time
-    `sync_image_tags_task` runs — no `CodeCollection` row update is
-    needed (or possible) here. See docs/CCV.md for the image-catalog
-    pipeline.
+    Plugin; image refs are stored per-version on
+    PluginVersion by `sync_plugin_image_tags_task`, which derives them from
+    the runtimes a plugin's skills declare. See docs/CCV.md.
     """
     try:
-        logger.info(f"Starting sync_all_collections_task {self.request.id}")
+        logger.info(f"Starting sync_all_plugins_task {self.request.id}")
 
-        # Load YAML. Missing config is a hard failure — raise so the task
-        # is recorded as FAILURE in Celery + task_executions, rather than
-        # silently returning SUCCESS with an error payload that nobody
-        # checks. See AGENTS.md "task error handling".
-        yaml_path = settings.CODECOLLECTIONS_FILE
-        if not os.path.exists(yaml_path):
-            raise FileNotFoundError(f"codecollections.yaml not found at {yaml_path}")
+        # Missing config is a hard failure — raise so the task is recorded as
+        # FAILURE in Celery + task_executions, rather than silently returning
+        # SUCCESS with an empty payload nobody checks.
+        cfg_path = plugin_source_loader.resolve_config_path()
+        if cfg_path is None:
+            raise FileNotFoundError("plugins.yaml not found in any known location")
+        sources = plugin_source_loader.load_plugin_sources()
+        logger.info(f"Loaded {len(sources)} plugin source(s) from {cfg_path}")
 
-        with open(yaml_path, 'r') as file:
-            yaml_data = yaml.safe_load(file)
-        
-        collections_data = yaml_data.get('codecollections', [])
-        logger.info(f"Loaded {len(collections_data)} collections from YAML")
-
-        collections_synced = 0
-        # Collect per-CC ingestion warnings so the task result surfaces
-        # them in one place (task_executions.result), instead of forcing
-        # operators to scrape worker logs. Non-fatal: a single CC with a
-        # bad git_url shouldn't block the rest of the sync.
+        plugins_synced = 0
+        synced_slugs: set = set()
+        # Collect per-plugin ingestion warnings so the task result surfaces
+        # them in one place (task_executions.result). Non-fatal: a single
+        # plugin with a bad git_url shouldn't block the rest of the sync.
         ingestion_warnings: List[Dict[str, str]] = []
+        validated_urls: set = set()
         db = SessionLocal()
+        clone_cache: Dict[tuple, Optional[str]] = {}
 
         try:
-            for collection_data in collections_data:
-                collection_slug = collection_data.get('slug')
-                git_url = collection_data.get('git_url')
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                for source, repo_path, spec in iter_source_plugins(sources, tmp_dir, clone_cache):
+                    collection_slug = spec.slug
+                    if not collection_slug:
+                        logger.warning("Skipping plugin with missing slug")
+                        continue
 
-                if not collection_slug or not git_url:
-                    logger.warning(f"Skipping collection with missing slug or git_url")
-                    ingestion_warnings.append({
-                        "slug": collection_slug or "<unknown>",
-                        "error": "missing slug or git_url in codecollections.yaml",
-                    })
-                    continue
+                    # Validate the git_url once per source (it is shared by
+                    # every discovered plugin). Catches typos at the earliest
+                    # point instead of letting them silently break image-sync.
+                    if source.git_url not in validated_urls:
+                        validated_urls.add(source.git_url)
+                        url_err = _validate_git_url(source.git_url, collection_slug)
+                        if url_err:
+                            logger.warning(f"[{collection_slug}] git_url validation failed: {url_err}")
+                            ingestion_warnings.append({
+                                "slug": collection_slug,
+                                "git_url": source.git_url,
+                                "error": url_err,
+                            })
 
-                # Validate git_url is reachable. This catches typos in
-                # codecollections.yaml (e.g. `rw-cli-codecollectionn`)
-                # at the earliest possible point, instead of letting
-                # them silently break image-sync and other downstream
-                # consumers. Non-fatal — we still write the row so the
-                # admin UI surfaces the CC alongside its error.
-                url_err = _validate_git_url(git_url, collection_slug)
-                if url_err:
-                    logger.warning(f"[{collection_slug}] git_url validation failed: {url_err}")
-                    ingestion_warnings.append({
-                        "slug": collection_slug,
-                        "git_url": git_url,
-                        "error": url_err,
-                    })
+                    # Visibility defaults to 'public' if omitted; only ever
+                    # take on the values declared in config so a plugin can be
+                    # toggled hidden/public by re-deploying config alone.
+                    visibility = spec.visibility or "public"
+                    if visibility not in ("public", "hidden"):
+                        logger.warning(
+                            f"Unknown visibility {visibility!r} for {collection_slug}, defaulting to 'public'"
+                        )
+                        visibility = "public"
 
-                # Create/update collection in DB
-                collection = db.query(CodeCollection).filter(
-                    CodeCollection.slug == collection_slug
-                ).first()
-                
-                # Visibility defaults to 'public' if omitted; only ever
-                # take on the values declared in YAML so a CC can be
-                # toggled hidden/public by re-deploying config alone.
-                visibility = collection_data.get('visibility', 'public')
-                if visibility not in ('public', 'hidden'):
-                    logger.warning(
-                        f"Unknown visibility {visibility!r} for {collection_slug}, defaulting to 'public'"
-                    )
-                    visibility = 'public'
+                    # `last_synced` is OWNED by this task. It means "when was
+                    # this plugin last (re-)ingested from config". Per-version
+                    # image refreshes and stats reads do NOT bump it.
+                    now = datetime.utcnow()
 
-                # `last_synced` is OWNED by this task. It means
-                # "when was this CC last (re-)ingested from
-                # codecollections.yaml". Per-version image refreshes
-                # (sync_image_tags_task, every 5 min) and stats reads
-                # do NOT bump it — only an actual YAML→DB sync does.
-                now = datetime.utcnow()
+                    plugin = db.query(Plugin).filter(
+                        Plugin.slug == collection_slug
+                    ).first()
 
-                if not collection:
-                    collection = CodeCollection(
-                        name=collection_data.get('name', collection_slug),
-                        slug=collection_slug,
-                        git_url=git_url,
-                        description=collection_data.get('description', ''),
-                        owner=collection_data.get('owner', ''),
-                        owner_email=collection_data.get('owner_email', ''),
-                        owner_icon=collection_data.get('owner_icon', ''),
-                        git_ref=collection_data.get('git_ref', 'main'),
-                        visibility=visibility,
-                        is_active=True,
-                        last_synced=now,
-                    )
-                    db.add(collection)
-                    logger.info(f"Created collection: {collection_slug} (visibility={visibility})")
-                else:
-                    collection.name = collection_data.get('name', collection_slug)
-                    collection.git_url = git_url
-                    collection.description = collection_data.get('description', '')
-                    collection.visibility = visibility
-                    collection.is_active = True
-                    collection.last_synced = now
-                    logger.info(f"Updated collection: {collection_slug} (visibility={visibility})")
-                
+                    if not plugin:
+                        plugin = Plugin(
+                            name=spec.name or collection_slug,
+                            slug=collection_slug,
+                            git_url=source.git_url,
+                            description=spec.description,
+                            owner=spec.owner,
+                            owner_email=spec.owner_email,
+                            owner_icon=spec.owner_icon,
+                            git_ref=spec.git_ref or "main",
+                            visibility=visibility,
+                            is_active=True,
+                            last_synced=now,
+                        )
+                        db.add(plugin)
+                        logger.info(f"Created collection: {collection_slug} (visibility={visibility})")
+                    else:
+                        plugin.name = spec.name or collection_slug
+                        plugin.git_url = source.git_url
+                        plugin.description = spec.description
+                        plugin.owner = spec.owner
+                        plugin.owner_email = spec.owner_email
+                        plugin.owner_icon = spec.owner_icon
+                        plugin.git_ref = spec.git_ref or "main"
+                        plugin.visibility = visibility
+                        plugin.is_active = True
+                        plugin.last_synced = now
+                        logger.info(f"Updated collection: {collection_slug} (visibility={visibility})")
+
+                    db.commit()
+                    plugins_synced += 1
+                    synced_slugs.add(collection_slug)
+
+            # Collections removed from config are retired rather than deleted,
+            # so their historical versions/metrics stay intact.
+            stale_plugins = []
+            if synced_slugs:
+                stale_plugins = db.query(Plugin).filter(
+                    Plugin.is_active == True,  # noqa: E712 - SQLAlchemy comparison
+                    Plugin.slug.notin_(synced_slugs),
+                ).all()
+            for stale in stale_plugins:
+                stale.is_active = False
+                # Public endpoints filter on Codebundle.is_active but not on
+                # the parent collection, so retire its Skills too —
+                # otherwise a collection removed from config keeps showing.
+                db.query(Codebundle).filter(
+                    Codebundle.plugin_id == stale.id,
+                    Codebundle.is_active == True,  # noqa: E712 - SQLAlchemy comparison
+                ).update({Codebundle.is_active: False}, synchronize_session=False)
+                logger.info(f"Deactivated collection no longer in config: {stale.slug}")
+            if stale_plugins:
                 db.commit()
-                collections_synced += 1
-            
+
             logger.info(
-                f"Synced {collections_synced} collections "
-                f"({len(ingestion_warnings)} ingestion warning(s))"
+                f"Synced {plugins_synced} collections "
+                f"({len(ingestion_warnings)} ingestion warning(s), "
+                f"{len(stale_plugins)} deactivated)"
             )
             return {
                 "status": "success",
-                "collections_synced": collections_synced,
+                # `plugins_*` are canonical; `collections_*` are the legacy
+                # aliases, removed in the release after this one.
+                "plugins_synced": plugins_synced,
+                "plugins_deactivated": len(stale_plugins),
+                "collections_synced": plugins_synced,
+                "collections_deactivated": len(stale_plugins),
                 "ingestion_warnings": ingestion_warnings,
             }
 
@@ -214,52 +241,87 @@ def sync_all_collections_task(self):
             db.close()
 
     except Exception:
-        # logger.exception captures the full traceback into the log.
-        # The bare `raise` re-throws the original exception so Celery
-        # marks the task FAILURE (which task_failure_handler in
-        # celery_app.py persists to task_executions.error_message +
-        # task_executions.traceback via task_monitor.update_task_status).
-        logger.exception("sync_all_collections_task failed")
+        # logger.exception captures the full traceback into the log. The bare
+        # `raise` re-throws so Celery marks the task FAILURE (persisted to
+        # task_executions by celery_app.py's failure handler).
+        logger.exception("sync_all_plugins_task failed")
         raise
 
 @celery_app.task(bind=True)
-def parse_all_codebundles_task(self):
+def parse_all_plugins_task(self):
     """
-    Parse all codebundles from collections:
-    - Clone each collection repository
+    Parse all codebundles from plugins:
+    - Clone each plugin repository
     - Parse robot files and create/update Codebundle records
     - Extract tasks, metadata, discovery config
     """
     try:
-        logger.info(f"Starting parse_all_codebundles_task {self.request.id}")
+        logger.info(f"Starting parse_all_plugins_task {self.request.id}")
         
         db = SessionLocal()
         codebundles_created = 0
         codebundles_updated = 0
+        codebundles_deactivated = 0
         
         try:
-            collections = db.query(CodeCollection).filter(CodeCollection.is_active == True).all()
-            logger.info(f"Found {len(collections)} active collections to parse")
-            
+            cfg_path = plugin_source_loader.resolve_config_path()
+            if cfg_path is None:
+                raise FileNotFoundError("plugins.yaml not found in any known location")
+            sources = plugin_source_loader.load_plugin_sources()
+            logger.info(f"Found {len(sources)} plugin source(s) to parse from {cfg_path}")
+
+            # One clone per (git_url, git_ref). V13 plugins share the
+            # `runwhen-plugins` monorepo, so all 20 plugins clone once. The
+            # resolved spec carries `plugin_path`, so no config read is
+            # needed here to locate a plugin inside its repository.
+            clone_cache: Dict[tuple, Optional[str]] = {}
             with tempfile.TemporaryDirectory() as tmp_dir:
-                for collection in collections:
+                for source, repo_path, spec in iter_source_plugins(sources, tmp_dir, clone_cache):
+                    plugin = db.query(Plugin).filter(
+                        Plugin.slug == spec.slug
+                    ).first()
+                    if not plugin:
+                        logger.warning(
+                            f"[{spec.slug}] not in DB yet (run sync first); skipping"
+                        )
+                        continue
                     try:
-                        # Clone repository
-                        repo_path = os.path.join(tmp_dir, collection.slug)
-                        logger.info(f"Cloning {collection.git_url} to {repo_path}")
-                        
-                        try:
-                            Repo.clone_from(collection.git_url, repo_path)
-                        except Exception as clone_err:
-                            logger.error(f"Failed to clone {collection.git_url}: {clone_err}")
+                        # --- V13 plugins: plugins/<slug>/skills/<skill> ---
+                        plugin_parsed = parse_collection_plugin(
+                            repo_path,
+                            spec.slug,
+                            git_url=source.git_url,
+                            git_ref=spec.git_ref,
+                            plugin_path=spec.plugin_path,
+                        )
+                        if plugin_parsed is not None:
+                            git_date = _get_git_last_commit_date(
+                                repo_path, plugin_parsed.get("plugin_path", f"plugins/{plugin.slug}")
+                            )
+                            created, updated, deactivated = sync_plugin_collection(
+                                db, plugin, repo_path, plugin_parsed, git_date
+                            )
+                            codebundles_created += created
+                            codebundles_updated += updated
+                            codebundles_deactivated += deactivated
+                            db.commit()
+                            logger.info(
+                                f"[{plugin.slug}] {len(plugin_parsed.get('skills', []))} skills "
+                                f"({created} created, {updated} updated, {deactivated} deactivated)"
+                            )
+                            if plugin_parsed.get("errors"):
+                                logger.warning(
+                                    f"[{plugin.slug}] plugin parse errors: {plugin_parsed['errors']}"
+                                )
                             continue
-                        
-                        # Find and parse codebundles
+
+                        # --- Legacy fallback: codebundles/<bundle>/runbook.robot ---
                         codebundles_dir = os.path.join(repo_path, 'codebundles')
                         if not os.path.exists(codebundles_dir):
-                            logger.warning(f"No codebundles directory in {collection.slug}")
+                            logger.warning(f"No plugin or codebundles directory in {plugin.slug}")
                             continue
                         
+                        legacy_active_slugs = set()
                         for bundle_name in os.listdir(codebundles_dir):
                             bundle_path = os.path.join(codebundles_dir, bundle_name)
                             if not os.path.isdir(bundle_path):
@@ -280,14 +342,14 @@ def parse_all_codebundles_task(self):
                                 with open(runbook_path, 'r', encoding='utf-8') as f:
                                     content = f.read()
                                 relative_path = f"codebundles/{bundle_name}/runbook.robot"
-                                runbook_parsed = _parse_robot_file_content(content, relative_path, collection.slug)
+                                runbook_parsed = _parse_robot_file_content(content, relative_path, plugin.slug)
                             
                             sli_parsed = None
                             if has_sli:
                                 with open(sli_path, 'r', encoding='utf-8') as f:
                                     content = f.read()
                                 relative_path = f"codebundles/{bundle_name}/sli.robot"
-                                sli_parsed = _parse_robot_file_content(content, relative_path, collection.slug)
+                                sli_parsed = _parse_robot_file_content(content, relative_path, plugin.slug)
                             
                             primary_parsed = runbook_parsed or sli_parsed
                             if not primary_parsed:
@@ -312,10 +374,11 @@ def parse_all_codebundles_task(self):
                             # Create/update codebundle
                             existing = db.query(Codebundle).filter(
                                 Codebundle.slug == primary_parsed['slug'],
-                                Codebundle.codecollection_id == collection.id
+                                Codebundle.plugin_id == plugin.id
                             ).first()
                             
-                            runbook_source_url = f"{collection.git_url.rstrip('.git')}/tree/main/codebundles/{bundle_name}"
+                            runbook_source_url = f"{plugin.git_url.rstrip('/').removesuffix('.git')}/tree/{plugin.git_ref or 'main'}/codebundles/{bundle_name}"
+                            legacy_active_slugs.add(primary_parsed['slug'])
                             
                             # Get git date
                             git_date = _get_git_last_commit_date(repo_path, f"codebundles/{bundle_name}")
@@ -354,7 +417,7 @@ def parse_all_codebundles_task(self):
                                     slis=sli_tasks,
                                     task_count=len(taskset_tasks),
                                     sli_count=len(sli_tasks),
-                                    codecollection_id=collection.id,
+                                    plugin_id=plugin.id,
                                     runbook_source_url=runbook_source_url,
                                     user_variables=primary_parsed.get('user_variables', []),
                                     data_classifications=(
@@ -367,23 +430,33 @@ def parse_all_codebundles_task(self):
                                 codebundles_created += 1
                             
                             db.commit()
+
+                        # Retire legacy codebundles removed from the repo.
+                        codebundles_deactivated += deactivate_stale_codebundles(
+                            db, plugin, list(legacy_active_slugs)
+                        )
+                        db.commit()
                             
                     except Exception as e:
-                        logger.error(f"Error processing collection {collection.slug}: {e}")
+                        logger.error(f"Error processing collection {plugin.slug}: {e}")
                         continue
             
-            logger.info(f"Parsed codebundles: {codebundles_created} created, {codebundles_updated} updated")
+            logger.info(
+                f"Parsed codebundles: {codebundles_created} created, "
+                f"{codebundles_updated} updated, {codebundles_deactivated} deactivated"
+            )
             return {
                 "status": "success",
                 "codebundles_created": codebundles_created,
-                "codebundles_updated": codebundles_updated
+                "codebundles_updated": codebundles_updated,
+                "codebundles_deactivated": codebundles_deactivated,
             }
 
         finally:
             db.close()
 
     except Exception:
-        logger.exception("parse_all_codebundles_task failed")
+        logger.exception("parse_all_plugins_task failed")
         raise
 
 def _get_git_last_commit_date(repo_path: str, folder_path: str) -> Optional[datetime]:
@@ -406,6 +479,25 @@ def _get_git_last_commit_date(repo_path: str, folder_path: str) -> Optional[date
         logger.warning(f"Could not get git date for {folder_path}: {e}")
     return None
 
-def _parse_runwhen_discovery(db, collection_slug: str, codebundle_name: str) -> Dict[str, Any]:
+def _parse_runwhen_discovery(db, plugin_slug: str, codebundle_name: str) -> Dict[str, Any]:
     """Parse .runwhen directory for discovery configuration"""
     return {}
+
+
+# ---------------------------------------------------------------------------
+# Legacy task-name aliases (removed in the release after this one).
+#
+# A stale `schedules.yaml` shipped in a ConfigMap may still name the old
+# dotted paths. These thin, explicitly-named aliases keep those schedules
+# resolving for one release while the canonical names above are adopted.
+# ---------------------------------------------------------------------------
+@celery_app.task(name="app.tasks.registry_tasks.sync_all_collections_task")
+def sync_all_collections_task(*args, **kwargs):
+    """Deprecated alias for `sync_all_plugins_task`."""
+    return sync_all_plugins_task(*args, **kwargs)
+
+
+@celery_app.task(name="app.tasks.registry_tasks.parse_all_codebundles_task")
+def parse_all_codebundles_task(*args, **kwargs):
+    """Deprecated alias for `parse_all_plugins_task`."""
+    return parse_all_plugins_task(*args, **kwargs)

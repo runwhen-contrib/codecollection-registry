@@ -8,16 +8,16 @@ The registry uses **two parallel vocabularies**:
 
 | Internal (unchanged) | New display name |
 |---|---|
-| `Task` (registry concept) | **Tool** |
-| `CodeBundle` | **Skill Template** (registry artifact — vars/secrets unresolved) |
-| (no internal equivalent — runtime only) | **Skill** (runtime instantiation of a Skill Template inside a workspace; also used colloquially as the umbrella term in page titles like "All Skills") |
-| `SLI` (`type: "SLI"`) | **Monitor** — Tool that runs on a schedule, emits 0–1 numeric value |
-| `TaskSet` (`type: "TaskSet"`) | **Runbook** — Tool that runs on demand, emits structured findings |
-| `CodeCollection` | **CodeCollection** (unchanged) |
+| `Task` (registry concept) | **Task** — any invocable unit; a Runbook or a Monitor |
+| `CodeBundle` | **Skill** (registry artifact — vars/secrets unresolved) |
+| (no internal equivalent — runtime only) | **Runtime Skill** (instantiation of a Skill inside a workspace, with vars/secrets resolved) |
+| `SLI` (`type: "SLI"`) | **Monitor** — Task that runs on a schedule, emits 0–1 numeric value |
+| `TaskSet` (`type: "TaskSet"`) | **Runbook** — Task that runs on demand, emits structured findings |
+| `Plugin` (`plugins` table, `plugin_id`, `/api/v1/plugins*`) | **Plugin** — git-repo-level grouping of Skills. `CodeCollection` / `codecollections` / `codecollection_id` / `/api/v1/registry/collections*` are kept as aliases for one release. |
 
-A workspace **renders** a Skill Template into a Skill at runtime (vars + secrets substituted in). The registry only ever stores Skill Templates; Skills only exist inside workspaces.
+A workspace **renders** a Skill into a runtime Skill at runtime (vars + secrets substituted in). The registry only ever stores registry-side Skills; runtime Skills only exist inside workspaces.
 
-Use the **new vocabulary** in all user-facing surfaces (UI, MCP markdown output, chat replies, docs). Leave internal identifiers (DB columns, JSON `type` enums, MCP tool function names like `find_codebundle`, API paths like `/api/v1/codebundles`) as-is for backward compatibility. Canonical mapping table and "where each vocabulary applies" matrix live in [`cc-registry-v2/AGENTS.md`](cc-registry-v2/AGENTS.md#terminology).
+Use the **new vocabulary** in all user-facing surfaces (UI, MCP markdown output, chat replies, docs). For the **Plugin layer**, the canonical internal names are now `Plugin`, the `plugins` / `plugin_versions` / `plugin_metrics` / `vector_plugins` tables, `plugin_id`, and the `/api/v1/plugins*` paths; the old `codecollection*` names still resolve as deprecated aliases for one release. For the remaining layers, leave internal identifiers (JSON `type` enums, MCP tool function names like `find_codebundle`, API paths like `/api/v1/codebundles`) as-is for backward compatibility. Canonical mapping table and "where each vocabulary applies" matrix live in [`cc-registry-v2/AGENTS.md`](cc-registry-v2/AGENTS.md#terminology).
 
 ---
 
@@ -177,7 +177,18 @@ Refer to these docs for:
   - `AI_SERVICE_PROVIDER=azure-openai`
   - `AI_ENHANCEMENT_ENABLED=true`
   - `AZURE_OPENAI_*` - Azure OpenAI credentials
+  - `PLUGIN_SOURCES_FILE` - path to the plugin-sources config (default `/app/plugins.yaml`)
 - **Loading:** Add to `env_file` in `docker-compose.yml` for worker/scheduler
+
+### Plugin Sources (`plugins.yaml`)
+- Repo-root `plugins.yaml` declares `plugin_sources:` — one entry per git
+  repository that holds V13 plugins.
+- `discover: auto` registers every `plugins/*/plugin.yaml` in the repo;
+  `overrides:` (keyed by plugin slug) adjusts a single plugin (visibility,
+  name, description, image, pinned ref). Image refs are derived from the
+  runtimes the plugin's skills declare unless explicitly set.
+- The legacy `codecollections.yaml` / `codecollections:` key is still read
+  for one release. Loader: `cc-registry-v2/backend/app/core/plugin_sources.py`.
 
 ---
 
@@ -337,7 +348,7 @@ POST /api/v1/chat/query
 4. ❌ Don't commit `az.secret` or other credential files
 5. ❌ Don't run database operations in request handlers (use Celery tasks)
 6. ❌ Don't show raw database IDs in UI (use slugs)
-7. ❌ Don't mix vocabularies in display copy. Use the new vocabulary (Skill Templates, Tools, Monitors, Runbooks) in **all user-facing surfaces** — UI labels, MCP markdown output, chat replies, docs. Internal identifiers (DB columns `tasks`/`slis`, JSON `type: "TaskSet" | "SLI" | "CodeBundle"`, MCP tool function names like `find_codebundle`, API paths `/api/v1/codebundles`) stay as legacy names for backward compatibility. See `cc-registry-v2/AGENTS.md` § Terminology for the full mapping table.
+7. ❌ Don't mix vocabularies in display copy. Use the new vocabulary (Skills, Plugins, Tasks, Monitors, Runbooks) in **all user-facing surfaces** — UI labels, MCP markdown output, chat replies, docs. Internal identifiers (DB columns `tasks`/`slis`, JSON `type: "TaskSet" | "SLI" | "CodeBundle"`, MCP tool function names like `find_codebundle`, API paths `/api/v1/codebundles`) stay as legacy names for backward compatibility. See `cc-registry-v2/AGENTS.md` § Terminology for the full mapping table.
 
 ---
 

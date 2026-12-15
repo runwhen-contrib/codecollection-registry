@@ -65,6 +65,8 @@ services:
       - ENVIRONMENT=development
       # MCP Server for semantic search (in-compose service)
       - MCP_SERVER_URL=http://mcp-server:8000
+      # Plugin-sources config (repo-root plugins.yaml bind-mounted below)
+      - PLUGIN_SOURCES_FILE=/app/plugins.yaml
       # AI Configuration (override in .env)
       - AI_SERVICE_PROVIDER=azure-openai
       - AI_ENHANCEMENT_ENABLED=true
@@ -80,6 +82,7 @@ services:
       - ./sources.yaml:/app/sources.yaml:ro
       - ../map-tag-icons.yaml:/app/map-tag-icons.yaml:ro
       - ./schedules.yaml:/app/schedules.yaml:ro
+      - ../plugins.yaml:/app/plugins.yaml:ro
     command: sh -c "python run_migrations.py && uvicorn app.main:app --host 0.0.0.0 --port 8001 --reload"
     # Note: Migrations run on startup, then uvicorn starts in reload mode for development
     healthcheck:
@@ -98,6 +101,7 @@ services:
       - DATABASE_URL=postgresql://user:password@database:5432/codecollection_registry
       - REDIS_URL=redis://redis:6379/0
       - ENVIRONMENT=development
+      - PLUGIN_SOURCES_FILE=/app/plugins.yaml
     depends_on:
       database:
         condition: service_healthy
@@ -109,6 +113,7 @@ services:
       - ./backend:/app
       - ./sources.yaml:/app/sources.yaml:ro
       - ./schedules.yaml:/app/schedules.yaml:ro
+      - ../plugins.yaml:/app/plugins.yaml:ro
     command: celery -A app.tasks.celery_app worker --loglevel=info
     restart: unless-stopped
 
@@ -122,6 +127,7 @@ services:
       - DATABASE_URL=postgresql://user:password@database:5432/codecollection_registry
       - REDIS_URL=redis://redis:6379/0
       - ENVIRONMENT=development
+      - PLUGIN_SOURCES_FILE=/app/plugins.yaml
     depends_on:
       database:
         condition: service_healthy
@@ -133,6 +139,7 @@ services:
       - ./backend:/app
       - ./sources.yaml:/app/sources.yaml:ro
       - ./schedules.yaml:/app/schedules.yaml:ro
+      - ../plugins.yaml:/app/plugins.yaml:ro
     command: celery -A app.tasks.celery_app beat --loglevel=info
     restart: unless-stopped
 

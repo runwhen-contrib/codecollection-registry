@@ -8,7 +8,7 @@ This is the primary server for production deployments.
 Tools are now organized in the tools/ directory:
 - tools/base.py - Base classes and registry
 - tools/codebundle_tools.py - CodeBundle search/list/details
-- tools/collection_tools.py - CodeCollection tools
+- tools/plugin_tools.py - Plugin tools
 - tools/library_tools.py - Library and keyword help
 - tools/documentation_tools.py - Documentation search
 - tools/github_issue.py - GitHub issue creation
@@ -147,7 +147,7 @@ async def health_check():
             timestamp=datetime.utcnow().isoformat(),
             data_stats={
                 "codebundles": backend_stats.get("codebundles", 0),
-                "collections": backend_stats.get("collections", 0),
+                "plugins": backend_stats.get("plugins", backend_stats.get("collections", 0)),
                 "libraries": 0,
                 "documentation": 0
             },
@@ -235,6 +235,10 @@ async def _legacy_call_tool(tool_name: str, arguments: Dict[str, Any]) -> str:
 async def handle_find_codebundle(arguments: Dict[str, Any]) -> str:
     return await _legacy_call_tool("find_codebundle", arguments)
 
+async def handle_find_plugin(arguments: Dict[str, Any]) -> str:
+    return await _legacy_call_tool("find_plugin", arguments)
+
+# Deprecated alias — removed in a later release.
 async def handle_find_codecollection(arguments: Dict[str, Any]) -> str:
     return await _legacy_call_tool("find_codecollection", arguments)
 
@@ -253,6 +257,10 @@ async def handle_search_codebundles(arguments: Dict[str, Any]) -> str:
 async def handle_get_codebundle_details(arguments: Dict[str, Any]) -> str:
     return await _legacy_call_tool("get_codebundle_details", arguments)
 
+async def handle_list_plugins(arguments: Dict[str, Any]) -> str:
+    return await _legacy_call_tool("list_plugins", arguments)
+
+# Deprecated alias — removed in a later release.
 async def handle_list_codecollections(arguments: Dict[str, Any]) -> str:
     return await _legacy_call_tool("list_codecollections", arguments)
 
@@ -277,7 +285,7 @@ async def handle_check_existing_requests(arguments: Dict[str, Any]) -> str:
 
 @app.get("/api/codebundles", response_model=Dict[str, Any])
 async def get_codebundles(
-    format: str = Query("json", enum=["markdown", "json", "summary"]),
+    format: str = Query("json", pattern="^(markdown|json|summary)$"),
     collection_slug: Optional[str] = None
 ):
     """Get all codebundles (REST endpoint)"""
@@ -325,10 +333,10 @@ async def get_codebundle_by_slug(
 
 @app.get("/api/collections", response_model=Dict[str, Any])
 async def get_collections(
-    format: str = Query("json", enum=["markdown", "json", "summary"])
+    format: str = Query("json", pattern="^(markdown|json|summary)$")
 ):
-    """Get all codecollections (REST endpoint)"""
-    result = await handle_list_codecollections({"format": format})
+    """Get all plugins (deprecated alias for `/api/plugins`)"""
+    result = await handle_list_plugins({"format": format})
     
     if format == "json":
         return json.loads(result)
@@ -336,10 +344,33 @@ async def get_collections(
         return {"result": result, "format": format}
 
 
+@app.get("/api/plugins", response_model=Dict[str, Any])
+async def get_plugins(
+    format: str = Query("json", pattern="^(markdown|json|summary)$")
+):
+    """Get all plugins (canonical REST endpoint)"""
+    result = await handle_list_plugins({"format": format})
+    
+    if format == "json":
+        return json.loads(result)
+    else:
+        return {"result": result, "format": format}
+
+
+@app.get("/api/plugins/{slug}", response_model=Dict[str, Any])
+async def get_plugin_by_slug(slug: str):
+    """Get a single plugin by slug (canonical REST endpoint)"""
+    client = get_registry_client()
+    plugin = await client.get_plugin(slug)
+    if plugin is None:
+        raise HTTPException(status_code=404, detail=f"Plugin '{slug}' not found")
+    return plugin
+
+
 @app.get("/api/libraries/search", response_model=Dict[str, Any])
 async def search_libraries_api(
     query: str,
-    category: str = Query("all", enum=["cli", "python", "shell", "all"])
+    category: str = Query("all", pattern="^(cli|python|shell|all)$")
 ):
     """Search libraries (REST endpoint)"""
     result = await handle_find_library_info({

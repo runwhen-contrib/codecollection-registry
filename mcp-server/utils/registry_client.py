@@ -46,7 +46,7 @@ class RegistryClient:
         search: str = None,
         platform: str = None,
         tags: str = None,
-        collection_slug: str = None,
+        plugin_slug: str = None,
         max_results: int = 20,
     ) -> List[Dict[str, Any]]:
         """Search codebundles via the backend text search."""
@@ -57,8 +57,8 @@ class RegistryClient:
             params["platform"] = platform
         if tags:
             params["tags"] = tags
-        if collection_slug:
-            params["collection_slug"] = collection_slug
+        if plugin_slug:
+            params["plugin_slug"] = plugin_slug
         
         resp = await self._client.get("/api/v1/codebundles", params=params)
         resp.raise_for_status()
@@ -69,11 +69,11 @@ class RegistryClient:
         return data.get("items", data.get("codebundles", []))
 
     async def get_codebundle(
-        self, collection_slug: str, codebundle_slug: str
+        self, plugin_slug: str, codebundle_slug: str
     ) -> Optional[Dict[str, Any]]:
-        """Get a single codebundle by collection + codebundle slug."""
+        """Get a single codebundle (Skill) by plugin + codebundle slug."""
         resp = await self._client.get(
-            f"/api/v1/collections/{collection_slug}/codebundles/{codebundle_slug}"
+            f"/api/v1/plugins/{plugin_slug}/skills/{codebundle_slug}"
         )
         if resp.status_code == 404:
             return None
@@ -81,25 +81,34 @@ class RegistryClient:
         return resp.json()
 
     # -----------------------------------------------------------------
-    # Collections
+    # Plugins
     # -----------------------------------------------------------------
 
-    async def list_collections(self) -> List[Dict[str, Any]]:
-        """List all codecollections with statistics."""
-        resp = await self._client.get("/api/v1/registry/collections")
+    async def list_plugins(self) -> List[Dict[str, Any]]:
+        """List all plugins with statistics."""
+        resp = await self._client.get("/api/v1/plugins")
         resp.raise_for_status()
         data = resp.json()
         if isinstance(data, list):
             return data
-        return data.get("collections", data.get("items", []))
+        return data.get("plugins", data.get("collections", data.get("items", [])))
 
-    async def get_collection(self, slug: str) -> Optional[Dict[str, Any]]:
-        """Get a single collection by slug."""
-        resp = await self._client.get(f"/api/v1/registry/collections/{slug}")
+    async def get_plugin(self, slug: str) -> Optional[Dict[str, Any]]:
+        """Get a single plugin by slug."""
+        resp = await self._client.get(f"/api/v1/plugins/{slug}")
         if resp.status_code == 404:
             return None
         resp.raise_for_status()
         return resp.json()
+
+    # Deprecated Plugin aliases. Removed in a later release.
+    async def list_collections(self) -> List[Dict[str, Any]]:
+        """Deprecated alias for `list_plugins`. Removed in a later release."""
+        return await self.list_plugins()
+
+    async def get_collection(self, slug: str) -> Optional[Dict[str, Any]]:
+        """Deprecated alias for `get_plugin`. Removed in a later release."""
+        return await self.get_plugin(slug)
 
     # -----------------------------------------------------------------
     # Tasks
@@ -109,7 +118,7 @@ class RegistryClient:
         self,
         search: str = None,
         support_tags: str = None,
-        collection_slug: str = None,
+        plugin_slug: str = None,
         max_results: int = 20,
     ) -> List[Dict[str, Any]]:
         """Search tasks across codebundles."""
@@ -118,8 +127,8 @@ class RegistryClient:
             params["search"] = search
         if support_tags:
             params["support_tags"] = support_tags
-        if collection_slug:
-            params["collection_slug"] = collection_slug
+        if plugin_slug:
+            params["plugin_slug"] = plugin_slug
 
         resp = await self._client.get("/api/v1/registry/tasks", params=params)
         resp.raise_for_status()
@@ -161,14 +170,14 @@ class RegistryClient:
         query: str,
         max_results: int = 10,
         platform: str = None,
-        collection_slug: str = None,
+        plugin_slug: str = None,
     ) -> List[Dict[str, Any]]:
         """Semantic search over codebundle embeddings."""
         params: Dict[str, Any] = {"query": query, "max_results": max_results}
         if platform:
             params["platform"] = platform
-        if collection_slug:
-            params["collection_slug"] = collection_slug
+        if plugin_slug:
+            params["plugin_slug"] = plugin_slug
         resp = await self._client.get("/api/v1/vector/search/codebundles", params=params)
         resp.raise_for_status()
         data = resp.json()

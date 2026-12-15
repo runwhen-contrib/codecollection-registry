@@ -13,7 +13,7 @@ import os
 from collections import defaultdict
 
 from app.core.database import get_db
-from app.models import CodeCollection, Codebundle
+from app.models import Plugin, Codebundle
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/analytics", tags=["analytics"])
@@ -33,39 +33,39 @@ async def get_tasks_by_week(db: Session = Depends(get_db)) -> Dict[str, Any]:
         logger.info("Generating tasks-by-week analytics from git history")
         
         # Get all active codebundles with their collections
-        codebundles = db.query(Codebundle).join(CodeCollection).filter(
+        codebundles = db.query(Codebundle).join(Plugin).filter(
             Codebundle.is_active == True,
-            CodeCollection.is_active == True
+            Plugin.is_active == True
         ).all()
         
         logger.info(f"Analyzing {len(codebundles)} codebundles")
         
         # Group by collection to minimize git operations
-        collections_map = {}
+        plugins_map = {}
         for cb in codebundles:
-            if cb.codecollection_id not in collections_map:
-                collections_map[cb.codecollection_id] = {
-                    'collection': cb.codecollection,
+            if cb.plugin_id not in plugins_map:
+                plugins_map[cb.plugin_id] = {
+                    'collection': cb.plugin,
                     'codebundles': []
                 }
-            collections_map[cb.codecollection_id]['codebundles'].append(cb)
+            plugins_map[cb.plugin_id]['codebundles'].append(cb)
         
         # Extract first-commit dates from git history
         codebundle_dates = []
         
         with tempfile.TemporaryDirectory() as tmp_dir:
-            for coll_id, data in collections_map.items():
-                collection = data['collection']
+            for coll_id, data in plugins_map.items():
+                plugin = data['collection']
                 codebundles_list = data['codebundles']
                 
                 try:
                     # Clone repository (shallow clone for speed)
-                    repo_path = os.path.join(tmp_dir, collection.slug)
-                    logger.info(f"Cloning {collection.git_url} for git history analysis")
+                    repo_path = os.path.join(tmp_dir, plugin.slug)
+                    logger.info(f"Cloning {plugin.git_url} for git history analysis")
                     
                     # Clone with full history to get accurate first commit dates
                     subprocess.run(
-                        ['git', 'clone', collection.git_url, repo_path],
+                        ['git', 'clone', plugin.git_url, repo_path],
                         capture_output=True,
                         text=True,
                         timeout=60
@@ -99,7 +99,7 @@ async def get_tasks_by_week(db: Session = Depends(get_db)) -> Dict[str, Any]:
                                     'date': first_date,
                                     'task_count': task_count,
                                     'codebundle': cb.slug,
-                                    'collection': collection.slug
+                                    'collection': plugin.slug
                                 })
                         else:
                             # Fallback to git_updated_at or created_at
@@ -109,11 +109,11 @@ async def get_tasks_by_week(db: Session = Depends(get_db)) -> Dict[str, Any]:
                                 'date': fallback_date,
                                 'task_count': task_count,
                                 'codebundle': cb.slug,
-                                'collection': collection.slug
+                                'collection': plugin.slug
                             })
                 
                 except Exception as e:
-                    logger.error(f"Error analyzing git history for {collection.slug}: {e}")
+                    logger.error(f"Error analyzing git history for {plugin.slug}: {e}")
                     # Fallback: use existing dates from database
                     for cb in codebundles_list:
                         fallback_date = cb.git_updated_at or cb.created_at
@@ -122,7 +122,7 @@ async def get_tasks_by_week(db: Session = Depends(get_db)) -> Dict[str, Any]:
                             'date': fallback_date,
                             'task_count': task_count,
                             'codebundle': cb.slug,
-                            'collection': collection.slug
+                            'collection': plugin.slug
                         })
         
         # Sort by date

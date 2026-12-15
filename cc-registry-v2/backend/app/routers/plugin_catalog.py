@@ -1,18 +1,18 @@
 """
-PAPI-facing CodeCollection catalog API.
+PAPI-facing Plugin catalog API.
 
 These endpoints intentionally bypass the `visibility = 'public'` filter
-that protects the registry website: PAPI needs to see hidden CCs so it
+that protects the registry website: PAPI needs to see hidden Plugins so it
 can still resolve their image refs for workspaces that use them.
 
-Surface area:
+Canonical surface (legacy `/codecollections` paths kept as deprecated aliases):
 
-    GET /api/v1/catalog/codecollections
-    GET /api/v1/catalog/codecollections/{slug}
-    GET /api/v1/catalog/codecollections/{slug}/refs
-    GET /api/v1/catalog/codecollections/{slug}/refs/{ref}
-    GET /api/v1/catalog/codecollections/{slug}/resolve?pointer=latest|stable
-    GET /api/v1/catalog/codecollections/{slug}/resolve?ref=<git_ref>
+    GET /api/v1/catalog/plugins
+    GET /api/v1/catalog/plugins/{slug}
+    GET /api/v1/catalog/plugins/{slug}/refs
+    GET /api/v1/catalog/plugins/{slug}/refs/{ref}
+    GET /api/v1/catalog/plugins/{slug}/resolve?pointer=latest|stable
+    GET /api/v1/catalog/plugins/{slug}/resolve?ref=<git_ref>
 
 Everything is read-only. Writes happen only through the image-sync
 Celery task — there is no public write API and no auth needed.
@@ -25,9 +25,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.models import CodeCollection
-from app.models.version import CodeCollectionVersion
-from app.schemas.cc_catalog import (
+from app.models import Plugin
+from app.models.version import PluginVersion
+from app.schemas.plugin_catalog import (
     CatalogEntry,
     CatalogEntryDetail,
     ImageRef,
@@ -40,7 +40,7 @@ router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"])
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
-def _to_image_ref(v: CodeCollectionVersion) -> ImageRef:
+def _to_image_ref(v: PluginVersion) -> ImageRef:
     return ImageRef(
         ref=v.version_name,
         ref_type=v.version_type or "branch",
@@ -57,11 +57,11 @@ def _to_image_ref(v: CodeCollectionVersion) -> ImageRef:
     )
 
 
-def _entry_pointers(versions: list[CodeCollectionVersion]) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """Pull (latest_tag, stable_tag, image_registry) out of a CC's versions.
+def _entry_pointers(versions: list[PluginVersion]) -> tuple[Optional[str], Optional[str], Optional[str]]:
+    """Pull (latest_tag, stable_tag, image_registry) out of a Plugin's versions.
 
     `stable` is re-derived here from version_type=='tag' rows because the
-    schema does not (yet) track `is_stable` on CodeCollectionVersion —
+    schema does not (yet) track `is_stable` on PluginVersion —
     cc-catalog-svc's ImageRef does. The comparison is apples-to-apples
     (version_name vs version_name), never mixed against image_tag — that
     would compare "v1.2.0" against "v1.2.0-aabbccd-e4f5a6b" and let the
@@ -96,6 +96,7 @@ def _entry_pointers(versions: list[CodeCollectionVersion]) -> tuple[Optional[str
 # ---------------------------------------------------------------------------
 # endpoints
 # ---------------------------------------------------------------------------
+@router.get("/plugins", response_model=list[CatalogEntry])
 @router.get("/codecollections", response_model=list[CatalogEntry])
 def list_catalog(
     visibility: Optional[str] = Query(
@@ -104,90 +105,93 @@ def list_catalog(
     ),
     only_with_image: bool = Query(
         True,
-        description="If true (default), only return CCs that have at least one tracked image.",
+        description="If true (default), only return Plugins that have at least one tracked image.",
     ),
     db: Session = Depends(get_db),
 ) -> list[CatalogEntry]:
-    """List every CodeCollection PAPI may need to resolve."""
-    q = db.query(CodeCollection).filter(CodeCollection.is_active.is_(True))
+    """List every Plugin PAPI may need to resolve."""
+    q = db.query(Plugin).filter(Plugin.is_active.is_(True))
     if visibility:
-        q = q.filter(CodeCollection.visibility == visibility)
-    collections = q.order_by(CodeCollection.slug).all()
+        q = q.filter(Plugin.visibility == visibility)
+    plugins = q.order_by(Plugin.slug).all()
 
     entries: list[CatalogEntry] = []
-    for cc in collections:
-        versions = [v for v in cc.versions if v.is_active]
+    for plugin in plugins:
+        versions = [v for v in plugin.versions if v.is_active]
         if only_with_image and not any(v.image_tag for v in versions):
             continue
         latest_tag, stable_tag, image_registry = _entry_pointers(versions)
         entries.append(
             CatalogEntry(
-                slug=cc.slug,
-                name=cc.name,
-                git_url=cc.git_url,
-                visibility=cc.visibility or "public",
+                slug=plugin.slug,
+                name=plugin.name,
+                git_url=plugin.git_url,
+                visibility=plugin.visibility or "public",
                 latest_image_tag=latest_tag,
                 stable_image_tag=stable_tag,
                 image_registry=image_registry,
-                last_synced=cc.last_synced,
+                last_synced=plugin.last_synced,
             )
         )
     return entries
 
 
+@router.get("/plugins/{slug}", response_model=CatalogEntryDetail)
 @router.get("/codecollections/{slug}", response_model=CatalogEntryDetail)
 def get_catalog_entry(slug: str, db: Session = Depends(get_db)) -> CatalogEntryDetail:
-    cc = (
-        db.query(CodeCollection)
-        .filter(CodeCollection.slug == slug, CodeCollection.is_active.is_(True))
+    plugin = (
+        db.query(Plugin)
+        .filter(Plugin.slug == slug, Plugin.is_active.is_(True))
         .first()
     )
-    if cc is None:
-        raise HTTPException(status_code=404, detail=f"unknown codecollection: {slug}")
-    versions = [v for v in cc.versions if v.is_active and v.image_tag]
+    if plugin is None:
+        raise HTTPException(status_code=404, detail=f"unknown plugin: {slug}")
+    versions = [v for v in plugin.versions if v.is_active and v.image_tag]
     latest_tag, stable_tag, image_registry = _entry_pointers(versions)
     return CatalogEntryDetail(
-        slug=cc.slug,
-        name=cc.name,
-        git_url=cc.git_url,
-        visibility=cc.visibility or "public",
+        slug=plugin.slug,
+        name=plugin.name,
+        git_url=plugin.git_url,
+        visibility=plugin.visibility or "public",
         latest_image_tag=latest_tag,
         stable_image_tag=stable_tag,
         image_registry=image_registry,
-        last_synced=cc.last_synced,
+        last_synced=plugin.last_synced,
         refs=[_to_image_ref(v) for v in versions],
     )
 
 
+@router.get("/plugins/{slug}/refs", response_model=list[ImageRef])
 @router.get("/codecollections/{slug}/refs", response_model=list[ImageRef])
 def list_refs(
     slug: str,
     include_inactive: bool = Query(False),
     db: Session = Depends(get_db),
 ) -> list[ImageRef]:
-    cc = (
-        db.query(CodeCollection)
-        .filter(CodeCollection.slug == slug, CodeCollection.is_active.is_(True))
+    plugin = (
+        db.query(Plugin)
+        .filter(Plugin.slug == slug, Plugin.is_active.is_(True))
         .first()
     )
-    if cc is None:
-        raise HTTPException(status_code=404, detail=f"unknown codecollection: {slug}")
-    versions = list(cc.versions)
+    if plugin is None:
+        raise HTTPException(status_code=404, detail=f"unknown plugin: {slug}")
+    versions = list(plugin.versions)
     if not include_inactive:
         versions = [v for v in versions if v.is_active]
     versions = [v for v in versions if v.image_tag]
     return [_to_image_ref(v) for v in versions]
 
 
+@router.get("/plugins/{slug}/refs/{ref}", response_model=ImageRef)
 @router.get("/codecollections/{slug}/refs/{ref}", response_model=ImageRef)
 def get_ref(slug: str, ref: str, db: Session = Depends(get_db)) -> ImageRef:
     row = (
-        db.query(CodeCollectionVersion)
-        .join(CodeCollection, CodeCollectionVersion.codecollection_id == CodeCollection.id)
+        db.query(PluginVersion)
+        .join(Plugin, PluginVersion.plugin_id == Plugin.id)
         .filter(
-            CodeCollection.slug == slug,
-            CodeCollection.is_active.is_(True),
-            CodeCollectionVersion.version_name == ref,
+            Plugin.slug == slug,
+            Plugin.is_active.is_(True),
+            PluginVersion.version_name == ref,
         )
         .first()
     )
@@ -198,6 +202,7 @@ def get_ref(slug: str, ref: str, db: Session = Depends(get_db)) -> ImageRef:
     return _to_image_ref(row)
 
 
+@router.get("/plugins/{slug}/resolve", response_model=ResolveResponse)
 @router.get("/codecollections/{slug}/resolve", response_model=ResolveResponse)
 def resolve_image(
     slug: str,
@@ -221,19 +226,19 @@ def resolve_image(
             detail="exactly one of 'pointer' or 'ref' must be provided",
         )
 
-    cc = (
-        db.query(CodeCollection)
-        .filter(CodeCollection.slug == slug, CodeCollection.is_active.is_(True))
+    plugin = (
+        db.query(Plugin)
+        .filter(Plugin.slug == slug, Plugin.is_active.is_(True))
         .first()
     )
-    if cc is None:
-        raise HTTPException(status_code=404, detail=f"unknown codecollection: {slug}")
+    if plugin is None:
+        raise HTTPException(status_code=404, detail=f"unknown plugin: {slug}")
 
-    versions = [v for v in cc.versions if v.is_active and v.image_tag]
+    versions = [v for v in plugin.versions if v.is_active and v.image_tag]
     if not versions:
         raise HTTPException(status_code=404, detail=f"no images tracked for {slug}")
 
-    selected: Optional[CodeCollectionVersion] = None
+    selected: Optional[PluginVersion] = None
     if pointer == "latest":
         latest_tag, _, _ = _entry_pointers(versions)
         selected = next((v for v in versions if v.image_tag == latest_tag), None)

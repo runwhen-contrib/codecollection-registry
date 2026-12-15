@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 class RecommendationResult:
     """A recommendation result with full details"""
     slug: str
-    collection_slug: str
+    plugin_slug: str
     name: str
     display_name: str
     description: str
@@ -43,7 +43,7 @@ class RecommendationResult:
         lines = [
             f"### {self.display_name}",
             f"",
-            f"**Slug:** `{self.collection_slug}/{self.slug}`",
+            f"**Slug:** `{self.plugin_slug}/{self.slug}`",
             f"",
             f"**Platform:** {self.platform}",
             f"",
@@ -120,7 +120,7 @@ class SemanticSearch:
         self,
         query: str,
         platform: str = None,
-        collection: str = None,
+        plugin: str = None,
         max_results: int = 10
     ) -> List[RecommendationResult]:
         """
@@ -129,7 +129,7 @@ class SemanticSearch:
         Args:
             query: Natural language query describing the use case
             platform: Optional platform filter (Kubernetes, AWS, Azure, etc.)
-            collection: Optional collection slug filter
+            plugin: Optional plugin slug filter
             max_results: Maximum number of recommendations
             
         Returns:
@@ -150,7 +150,7 @@ class SemanticSearch:
             query_embedding=query_embedding,
             n_results=max_results,
             platform_filter=platform,
-            collection_filter=collection
+            collection_filter=plugin
         )
         
         # Convert to recommendations
@@ -175,39 +175,40 @@ class SemanticSearch:
                 except:
                     capabilities = []
             
-            # Use 'name' for URL path (codebundle folder name without collection prefix)
+            # Use 'name' for URL path (codebundle folder name without plugin prefix)
             codebundle_name = meta.get('name', meta.get('slug', ''))
+            plugin_slug = meta.get('plugin_slug', meta.get('collection_slug', ''))
             recommendations.append(RecommendationResult(
                 slug=meta.get('slug', ''),
-                collection_slug=meta.get('collection_slug', ''),
+                plugin_slug=plugin_slug,
                 name=codebundle_name,
                 display_name=meta.get('display_name', codebundle_name),
                 description=meta.get('description', ''),
                 platform=meta.get('platform', 'Unknown'),
                 tags=meta.get('tags', '').split(',') if meta.get('tags') else [],
                 score=result.score,
-                # Use registry URL with 'name' (folder name) not 'slug' (which has collection prefix)
-                git_url=f"/collections/{meta.get('collection_slug', '')}/codebundles/{codebundle_name}",
+                # Use registry URL with 'name' (folder name) not 'slug' (which has plugin prefix)
+                git_url=f"/plugins/{plugin_slug}/skills/{codebundle_name}",
                 tasks=tasks,
                 capabilities=capabilities
             ))
         
         return recommendations
     
-    def recommend_codecollections(
+    def recommend_plugins(
         self,
         query: str,
         max_results: int = 10
     ) -> List[Dict[str, Any]]:
         """
-        Recommend codecollections based on a natural language query.
+        Recommend plugins based on a natural language query.
         
         Args:
             query: Natural language query
             max_results: Maximum number of recommendations
             
         Returns:
-            List of collection recommendations
+            List of plugin recommendations
         """
         if not self._is_available:
             return []
@@ -233,6 +234,31 @@ class SemanticSearch:
             })
         
         return recommendations
+
+    def search_plugins(
+        self,
+        query: str,
+        max_results: int = 10
+    ) -> List[Dict[str, Any]]:
+        """Search plugins. Alias for `recommend_plugins`."""
+        return self.recommend_plugins(query, max_results)
+
+    # Deprecated Plugin aliases. Removed in a later release.
+    def recommend_codecollections(
+        self,
+        query: str,
+        max_results: int = 10
+    ) -> List[Dict[str, Any]]:
+        """Deprecated alias for `recommend_plugins`. Removed in a later release."""
+        return self.recommend_plugins(query, max_results)
+
+    def search_codecollections(
+        self,
+        query: str,
+        max_results: int = 10
+    ) -> List[Dict[str, Any]]:
+        """Deprecated alias for `search_plugins`. Removed in a later release."""
+        return self.search_plugins(query, max_results)
     
     def search_libraries(
         self,
@@ -272,7 +298,7 @@ class SemanticSearch:
                 'description': meta.get('description', ''),
                 'category': meta.get('category', ''),
                 'import_path': meta.get('import_path', meta.get('import_name', '')),
-                'collection_slug': meta.get('collection_slug', ''),
+                'plugin_slug': meta.get('plugin_slug', meta.get('collection_slug', '')),
                 'git_url': meta.get('git_url', ''),
                 'score': result.score
             })

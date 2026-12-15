@@ -28,8 +28,8 @@ class VectorCodebundle(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
-class VectorCodecollection(Base):
-    __tablename__ = "vector_codecollections"
+class VectorPlugin(Base):
+    __tablename__ = "vector_plugins"
 
     id = Column(String, primary_key=True)
     embedding = Column(Vector(EMBEDDING_DIMENSIONS))

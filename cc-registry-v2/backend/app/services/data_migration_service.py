@@ -12,7 +12,7 @@ from robot.api import TestSuite
 from collections import Counter, defaultdict
 
 from app.core.database import SessionLocal
-from app.models import CodeCollection, Codebundle
+from app.models import Plugin, Codebundle
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -48,32 +48,32 @@ class DataPopulationService:
         with open(yaml_path, 'r') as file:
             return yaml.safe_load(file)
     
-    def _process_codecollection(self, collection_data: Dict[str, Any]):
+    def _process_codecollection(self, plugin_data: Dict[str, Any]):
         """Process a single codecollection - clone, parse, and save to database"""
         try:
             # Extract org and repo name from git_url
-            git_url = collection_data['git_url']
+            git_url = plugin_data['git_url']
             org = git_url.split("/")[-2]
             repo_name = git_url.split("/")[-1]
-            ref = collection_data.get('git_ref', 'main')
+            ref = plugin_data.get('git_ref', 'main')
             
             # Clone repository
             clone_path = os.path.join(self.temp_dir, org)
             self._clone_repository(git_url, clone_path, ref)
             
             # Generate GitHub stats
-            self._generate_github_stats(collection_data)
+            self._generate_github_stats(plugin_data)
             
             # Parse and save codebundles
             repo_path = os.path.join(clone_path, repo_name)
-            self._parse_and_save_codebundles(collection_data, repo_path)
+            self._parse_and_save_codebundles(plugin_data, repo_path)
             
             # Get latest files for statistics
             latest_files = self._get_latest_files_by_pattern(repo_path, '*.robot', 5)
             self.all_files_with_dates.extend(latest_files)
             
         except Exception as e:
-            logger.error(f"Error processing collection {collection_data['name']}: {e}")
+            logger.error(f"Error processing collection {plugin_data['name']}: {e}")
     
     def _clone_repository(self, git_url: str, clone_directory: str, ref: str = 'main'):
         """Clone a git repository"""
@@ -87,43 +87,43 @@ class DataPopulationService:
             logger.error(f"Failed to clone {git_url}: {e}")
             raise
     
-    def _generate_github_stats(self, collection_data: Dict[str, Any]):
+    def _generate_github_stats(self, plugin_data: Dict[str, Any]):
         """Generate GitHub statistics for a collection"""
         # This would integrate with GitHub API to get stats
         # For now, we'll use the data from the YAML
-        self.all_codecollection_stats[collection_data['slug']] = {
-            'name': collection_data['name'],
-            'description': collection_data.get('description', ''),
-            'owner': collection_data.get('owner', ''),
-            'git_url': collection_data['git_url'],
-            'git_ref': collection_data.get('git_ref', 'main'),
+        self.all_codecollection_stats[plugin_data['slug']] = {
+            'name': plugin_data['name'],
+            'description': plugin_data.get('description', ''),
+            'owner': plugin_data.get('owner', ''),
+            'git_url': plugin_data['git_url'],
+            'git_ref': plugin_data.get('git_ref', 'main'),
             'last_updated': datetime.now().isoformat()
         }
     
-    def _parse_and_save_codebundles(self, collection_data: Dict[str, Any], repo_path: str):
+    def _parse_and_save_codebundles(self, plugin_data: Dict[str, Any], repo_path: str):
         """Parse robot files and save codebundles to database"""
         db = SessionLocal()
         try:
             # Get or create the codecollection in database
-            collection = db.query(CodeCollection).filter(
-                CodeCollection.slug == collection_data['slug']
+            plugin = db.query(Plugin).filter(
+                Plugin.slug == plugin_data['slug']
             ).first()
             
-            if not collection:
-                collection = CodeCollection(
-                    name=collection_data['name'],
-                    slug=collection_data['slug'],
-                    git_url=collection_data['git_url'],
-                    description=collection_data.get('description', ''),
-                    owner=collection_data.get('owner', ''),
-                    owner_email=collection_data.get('owner_email', ''),
-                    owner_icon=collection_data.get('owner_icon', ''),
-                    git_ref=collection_data.get('git_ref', 'main'),
+            if not plugin:
+                plugin = Plugin(
+                    name=plugin_data['name'],
+                    slug=plugin_data['slug'],
+                    git_url=plugin_data['git_url'],
+                    description=plugin_data.get('description', ''),
+                    owner=plugin_data.get('owner', ''),
+                    owner_email=plugin_data.get('owner_email', ''),
+                    owner_icon=plugin_data.get('owner_icon', ''),
+                    git_ref=plugin_data.get('git_ref', 'main'),
                     is_active=True
                 )
-                db.add(collection)
+                db.add(plugin)
                 db.commit()
-                db.refresh(collection)
+                db.refresh(plugin)
             
             # Find and parse all robot files
             robot_files = self._find_robot_files(repo_path)
@@ -132,7 +132,7 @@ class DataPopulationService:
                 try:
                     codebundle_data = self._parse_robot_file(robot_file)
                     if codebundle_data:
-                        self._save_codebundle(collection.id, codebundle_data, db)
+                        self._save_codebundle(plugin.id, codebundle_data, db)
                 except Exception as e:
                     logger.error(f"Error parsing robot file {robot_file}: {e}")
                     continue
@@ -216,7 +216,7 @@ class DataPopulationService:
             # Check if codebundle already exists
             existing = db.query(Codebundle).filter(
                 Codebundle.slug == codebundle_data['slug'],
-                Codebundle.codecollection_id == collection_id
+                Codebundle.plugin_id == collection_id
             ).first()
             
             if existing:
@@ -236,7 +236,7 @@ class DataPopulationService:
                     author=codebundle_data['author'],
                     support_tags=codebundle_data['support_tags'],
                     task_count=codebundle_data['task_count'],
-                    codecollection_id=collection_id,
+                    plugin_id=collection_id,
                     is_active=True
                 )
                 db.add(codebundle)

@@ -61,6 +61,10 @@ interface CodeBundleInventoryItem {
   description?: string;
   doc?: string;
   author?: string;
+  plugin_id: number;
+  plugin_name: string;
+  plugin_slug: string;
+  /** @deprecated Legacy aliases for the `plugin_*` keys. Removed in a later release. */
   collection_id: number;
   collection_name: string;
   collection_slug: string;
@@ -86,7 +90,7 @@ interface CodeBundleInventoryItem {
   updated_at?: string;
 }
 
-interface CollectionInventoryItem {
+interface PluginInventoryItem {
   id: number;
   name: string;
   slug: string;
@@ -105,6 +109,8 @@ interface CollectionInventoryItem {
 }
 
 interface InventoryStats {
+  plugins?: { total: number };
+  /** @deprecated Legacy alias for `plugins`. Removed in a later release. */
   collections: { total: number };
   codebundles: {
     total: number;
@@ -120,14 +126,14 @@ interface InventoryStats {
 const AdminInventory: React.FC = () => {
   const [currentTab, setCurrentTab] = useState(0);
   const [codebundles, setCodebundles] = useState<CodeBundleInventoryItem[]>([]);
-  const [collections, setCollections] = useState<CollectionInventoryItem[]>([]);
+  const [plugins, setPlugins] = useState<PluginInventoryItem[]>([]);
   const [stats, setStats] = useState<InventoryStats | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
-  const [collectionFilter, setCollectionFilter] = useState('');
+  const [pluginFilter, setPluginFilter] = useState('');
   const [enhancementStatusFilter, setEnhancementStatusFilter] = useState('');
   const [accessLevelFilter, setAccessLevelFilter] = useState('');
   
@@ -158,16 +164,16 @@ const AdminInventory: React.FC = () => {
         };
         
         if (searchTerm) params.search = searchTerm;
-        if (collectionFilter) params.collection_slug = collectionFilter;
+        if (pluginFilter) params.plugin_slug = pluginFilter;
         if (enhancementStatusFilter) params.enhancement_status = enhancementStatusFilter;
         if (accessLevelFilter) params.access_level = accessLevelFilter;
 
         const data = await apiService.getInventoryCodebundles(token, params);
         setCodebundles(data);
       } else if (currentTab === 1) {
-        // Load collections
-        const data = await apiService.getInventoryCollections(token);
-        setCollections(data);
+        // Load plugins
+        const data = await apiService.getInventoryPlugins(token);
+        setPlugins(data);
       }
     } catch (err) {
       console.error('Error loading inventory data:', err);
@@ -183,7 +189,7 @@ const AdminInventory: React.FC = () => {
 
   const clearFilters = () => {
     setSearchTerm('');
-    setCollectionFilter('');
+    setPluginFilter('');
     setEnhancementStatusFilter('');
     setAccessLevelFilter('');
   };
@@ -227,7 +233,7 @@ const AdminInventory: React.FC = () => {
           Admin Inventory
         </Typography>
         <Typography variant="body1" color="text.secondary">
-          Detailed database view of CodeCollections and CodeBundles with AI enhancement data
+          Detailed database view of Plugins and Skills with AI enhancement data
         </Typography>
       </Box>
 
@@ -238,10 +244,10 @@ const AdminInventory: React.FC = () => {
             <Card>
               <CardContent>
                 <Typography color="textSecondary" gutterBottom>
-                  Collections
+                  Plugins
                 </Typography>
                 <Typography variant="h4">
-                  {stats.collections.total}
+                  {stats.plugins?.total ?? stats.collections.total}
                 </Typography>
               </CardContent>
             </Card>
@@ -250,7 +256,7 @@ const AdminInventory: React.FC = () => {
             <Card>
               <CardContent>
                 <Typography color="textSecondary" gutterBottom>
-                  CodeBundles
+                  Skills
                 </Typography>
                 <Typography variant="h4">
                   {stats.codebundles.total}
@@ -297,12 +303,12 @@ const AdminInventory: React.FC = () => {
       {/* Tabs */}
       <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
         <Tabs value={currentTab} onChange={(e, newValue) => setCurrentTab(newValue)}>
-          <Tab label="CodeBundles" icon={<CodeIcon />} />
-          <Tab label="Collections" icon={<StorageIcon />} />
+          <Tab label="Skills" icon={<CodeIcon />} />
+          <Tab label="Plugins" icon={<StorageIcon />} />
         </Tabs>
       </Box>
 
-      {/* CodeBundles Tab */}
+      {/* Skills Tab */}
       <TabPanel value={currentTab} index={0}>
         {/* Filters */}
         <Card sx={{ mb: 3 }}>
@@ -330,14 +336,14 @@ const AdminInventory: React.FC = () => {
               </Grid>
               <Grid item xs={12} sm={6} md={2}>
                 <FormControl fullWidth size="small">
-                  <InputLabel>Collection</InputLabel>
+                  <InputLabel>Plugin</InputLabel>
                   <Select
-                    value={collectionFilter}
-                    onChange={(e) => setCollectionFilter(e.target.value)}
-                    label="Collection"
+                    value={pluginFilter}
+                    onChange={(e) => setPluginFilter(e.target.value)}
+                    label="Plugin"
                   >
                     <MenuItem value="">All</MenuItem>
-                    {collections.map((col) => (
+                    {plugins.map((col) => (
                       <MenuItem key={col.slug} value={col.slug}>
                         {col.name}
                       </MenuItem>
@@ -400,7 +406,7 @@ const AdminInventory: React.FC = () => {
           </CardContent>
         </Card>
 
-        {/* CodeBundles Table */}
+        {/* Skills Table */}
         {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
             <CircularProgress />
@@ -415,7 +421,7 @@ const AdminInventory: React.FC = () => {
               <TableHead>
                 <TableRow>
                   <TableCell>Name</TableCell>
-                  <TableCell>Collection</TableCell>
+                  <TableCell>Plugin</TableCell>
                   <TableCell>Tasks</TableCell>
                   <TableCell>Enhancement Status</TableCell>
                   <TableCell>Access Level</TableCell>
@@ -438,7 +444,7 @@ const AdminInventory: React.FC = () => {
                     </TableCell>
                     <TableCell>
                       <Typography variant="body2">
-                        {cb.collection_name}
+                        {cb.plugin_name ?? cb.collection_name}
                       </Typography>
                     </TableCell>
                     <TableCell>
@@ -500,7 +506,7 @@ const AdminInventory: React.FC = () => {
         )}
       </TabPanel>
 
-      {/* Collections Tab */}
+      {/* Plugins Tab */}
       <TabPanel value={currentTab} index={1}>
         {loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
@@ -508,37 +514,37 @@ const AdminInventory: React.FC = () => {
           </Box>
         ) : (
           <Grid container spacing={3}>
-            {collections.map((collection) => (
-              <Grid item xs={12} md={6} lg={4} key={collection.id}>
+            {plugins.map((plugin) => (
+              <Grid item xs={12} md={6} lg={4} key={plugin.id}>
                 <Card>
                   <CardContent>
                     <Typography variant="h6" gutterBottom>
-                      {collection.name}
+                      {plugin.name}
                     </Typography>
                     <Typography variant="body2" color="textSecondary" gutterBottom>
-                      {collection.description}
+                      {plugin.description}
                     </Typography>
                     
                     <Box sx={{ mt: 2, mb: 2 }}>
                       <Grid container spacing={2}>
                         <Grid item xs={6}>
                           <Typography variant="body2">
-                            <strong>CodeBundles:</strong> {collection.codebundle_count}
+                            <strong>Skills:</strong> {plugin.codebundle_count}
                           </Typography>
                         </Grid>
                         <Grid item xs={6}>
                           <Typography variant="body2">
-                            <strong>Tasks:</strong> {collection.total_tasks}
+                            <strong>Tasks:</strong> {plugin.total_tasks}
                           </Typography>
                         </Grid>
                         <Grid item xs={6}>
                           <Typography variant="body2">
-                            <strong>SLIs:</strong> {collection.total_slis}
+                            <strong>SLIs:</strong> {plugin.total_slis}
                           </Typography>
                         </Grid>
                         <Grid item xs={6}>
                           <Typography variant="body2">
-                            <strong>Owner:</strong> {collection.owner || 'Unknown'}
+                            <strong>Owner:</strong> {plugin.owner || 'Unknown'}
                           </Typography>
                         </Grid>
                       </Grid>
@@ -552,17 +558,17 @@ const AdminInventory: React.FC = () => {
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
                       <Chip
                         size="small"
-                        label={`${collection.ai_enhancement_stats.completed} Completed`}
+                        label={`${plugin.ai_enhancement_stats.completed} Completed`}
                         color="success"
                       />
                       <Chip
                         size="small"
-                        label={`${collection.ai_enhancement_stats.pending} Pending`}
+                        label={`${plugin.ai_enhancement_stats.pending} Pending`}
                         color="warning"
                       />
                       <Chip
                         size="small"
-                        label={`${collection.ai_enhancement_stats.failed} Failed`}
+                        label={`${plugin.ai_enhancement_stats.failed} Failed`}
                         color="error"
                       />
                     </Box>
@@ -582,7 +588,7 @@ const AdminInventory: React.FC = () => {
         fullWidth
       >
         <DialogTitle>
-          CodeBundle Details: {selectedCodebundle?.display_name || selectedCodebundle?.name}
+          Skill Details: {selectedCodebundle?.display_name || selectedCodebundle?.name}
         </DialogTitle>
         <DialogContent>
           {selectedCodebundle && (
@@ -611,7 +617,7 @@ const AdminInventory: React.FC = () => {
                     </Grid>
                     <Grid item xs={12} sm={6}>
                       <Typography variant="body2">
-                        <strong>Collection:</strong> {selectedCodebundle.collection_name}
+                        <strong>Plugin:</strong> {selectedCodebundle.plugin_name ?? selectedCodebundle.collection_name}
                       </Typography>
                     </Grid>
                     <Grid item xs={12}>

@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
-from typing import Optional
+from typing import List, Optional
 from app.core.config import settings
 from app.core.database import engine, Base
 import logging
@@ -49,6 +49,26 @@ async def add_process_time_header(request: Request, call_next):
     response = await call_next(request)
     process_time = time.time() - start_time
     response.headers["X-Process-Time"] = str(process_time)
+    return response
+
+# Legacy alias paths kept working for one release after the CodeCollection ->
+# Plugin rename. Every response served from one of these paths carries
+# `Deprecation: true` so callers can migrate to the canonical /api/v1/plugins*
+# surface. Remove this block in the release after this one.
+_LEGACY_PATH_MARKERS = (
+    "/api/v1/registry/collections",
+    "/api/v1/collections/",
+    "/api/v1/catalog/codecollections",
+    "/api/v1/admin/collections",
+    "/api/v1/admin/inventory/collections",
+)
+
+@app.middleware("http")
+async def add_deprecation_header(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if any(marker in path for marker in _LEGACY_PATH_MARKERS):
+        response.headers["Deprecation"] = "true"
     return response
 
 # Global exception handler
@@ -110,13 +130,16 @@ async def health_check():
     }
 
 # Include routers
-from app.routers import admin, raw_data, admin_crud, task_execution_admin, versions, task_management, admin_inventory, helm_charts, mcp_chat, chat_debug, github_issues, schedule_config, analytics, vector_search, intake, cc_catalog
+from app.routers import admin, raw_data, admin_crud, task_execution_admin, versions, task_management, admin_inventory, helm_charts, mcp_chat, chat_debug, github_issues, schedule_config, analytics, vector_search, intake, plugin_catalog
 app.include_router(admin.router)
 app.include_router(raw_data.router)
 app.include_router(admin_crud.router)
 app.include_router(task_execution_admin.router, prefix="/api/v1")
 app.include_router(admin_inventory.router)
-app.include_router(versions.router, prefix="/api/v1/registry")
+# Legacy version paths (/api/v1/registry/...) plus canonical plugin paths
+# (/api/v1/plugins/...) — both answer from the same handlers.
+app.include_router(versions.router)
+app.include_router(versions.router_plugins)
 app.include_router(task_management.router)
 app.include_router(schedule_config.router)
 app.include_router(helm_charts.router, prefix="/api/v1", tags=["helm-charts"])
@@ -126,34 +149,35 @@ app.include_router(github_issues.router, prefix="/api/v1")
 app.include_router(analytics.router)
 app.include_router(vector_search.router)
 app.include_router(intake.router)
-# CodeCollection catalog (PAPI-facing). Sees both public AND hidden CCs by
-# design — PAPI needs to resolve image refs even for hidden collections.
-app.include_router(cc_catalog.router)
+# Plugin catalog (PAPI-facing). Sees both public AND hidden Plugins by
+# design — PAPI needs to resolve image refs even for hidden plugins.
+app.include_router(plugin_catalog.router)
 
+@app.get("/api/v1/plugins")
 @app.get("/api/v1/registry/collections")
-async def list_collections():
-    """List all codecollections with statistics"""
+async def list_plugins():
+    """List all plugins with statistics (legacy path `/registry/collections` kept as an alias)."""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, Codebundle
+        from app.models import Plugin, Codebundle
         from sqlalchemy import func
         
         db = SessionLocal()
         try:
             from app.core.visibility import public_only
-            collections = public_only(
-                db.query(CodeCollection).filter(CodeCollection.is_active == True)
+            plugins = public_only(
+                db.query(Plugin).filter(Plugin.is_active == True)
             ).all()
 
             result = []
-            for collection in collections:
-                # Calculate statistics for each collection
+            for plugin in plugins:
+                # Calculate statistics for each plugin
                 codebundle_stats = db.query(
                     func.count(Codebundle.id).label('codebundle_count'),
                     func.sum(Codebundle.task_count).label('total_tasks'),
                     func.sum(Codebundle.sli_count).label('total_slis')
                 ).filter(
-                    Codebundle.codecollection_id == collection.id,
+                    Codebundle.plugin_id == plugin.id,
                     Codebundle.is_active == True
                 ).first()
                 
@@ -161,19 +185,19 @@ async def list_collections():
                 total_tasks = (codebundle_stats.total_tasks or 0) + (codebundle_stats.total_slis or 0)
                 
                 result.append({
-                    "id": collection.id,
-                    "name": collection.name,
-                    "slug": collection.slug,
-                    "git_url": collection.git_url,
-                    "description": collection.description,
-                    "owner": collection.owner,
-                    "owner_email": collection.owner_email,
-                    "owner_icon": collection.owner_icon,
-                    "git_ref": collection.git_ref,
-                    "last_synced": collection.last_synced,
-                    "is_active": collection.is_active,
-                    "created_at": collection.created_at,
-                    "updated_at": collection.updated_at,
+                    "id": plugin.id,
+                    "name": plugin.name,
+                    "slug": plugin.slug,
+                    "git_url": plugin.git_url,
+                    "description": plugin.description,
+                    "owner": plugin.owner,
+                    "owner_email": plugin.owner_email,
+                    "owner_icon": plugin.owner_icon,
+                    "git_ref": plugin.git_ref,
+                    "last_synced": plugin.last_synced,
+                    "is_active": plugin.is_active,
+                    "created_at": plugin.created_at,
+                    "updated_at": plugin.updated_at,
                     "statistics": {
                         "codebundle_count": codebundle_count,
                         "total_tasks": total_tasks
@@ -184,42 +208,43 @@ async def list_collections():
         finally:
             db.close()
     except Exception as e:
-        logger.error(f"Error listing collections: {e}")
+        logger.error(f"Error listing plugins: {e}")
         return []
 
-@app.get("/api/v1/registry/collections/{collection_slug}")
-async def get_collection_by_slug(collection_slug: str):
-    """Get a specific collection by slug with statistics"""
+@app.get("/api/v1/plugins/{plugin_slug}")
+@app.get("/api/v1/registry/collections/{plugin_slug}")
+async def get_plugin_by_slug(plugin_slug: str):
+    """Get a specific plugin by slug with statistics (legacy `/registry/collections/{slug}` kept as an alias)."""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, Codebundle
+        from app.models import Plugin, Codebundle
         from sqlalchemy import func
         
         db = SessionLocal()
         try:
             from app.core.visibility import public_only
-            # Find the collection — hidden CCs are treated as 404 on the
+            # Find the plugin — hidden Plugins are treated as 404 on the
             # public website even though PAPI can still see them via /catalog.
-            collection = public_only(
-                db.query(CodeCollection).filter(
-                    CodeCollection.slug == collection_slug,
-                    CodeCollection.is_active == True,
+            plugin = public_only(
+                db.query(Plugin).filter(
+                    Plugin.slug == plugin_slug,
+                    Plugin.is_active == True,
                 )
             ).first()
 
-            if not collection:
+            if not plugin:
                 return JSONResponse(
                     status_code=404,
-                    content={"detail": f"Collection '{collection_slug}' not found"}
+                    content={"detail": f"Plugin '{plugin_slug}' not found"}
                 )
             
-            # Calculate statistics for this collection
+            # Calculate statistics for this plugin
             codebundle_stats = db.query(
                 func.count(Codebundle.id).label('codebundle_count'),
                 func.sum(Codebundle.task_count).label('total_tasks'),
                 func.sum(Codebundle.sli_count).label('total_slis')
             ).filter(
-                Codebundle.codecollection_id == collection.id,
+                Codebundle.plugin_id == plugin.id,
                 Codebundle.is_active == True
             ).first()
             
@@ -227,19 +252,19 @@ async def get_collection_by_slug(collection_slug: str):
             total_tasks = (codebundle_stats.total_tasks or 0) + (codebundle_stats.total_slis or 0)
             
             return {
-                "id": collection.id,
-                "name": collection.name,
-                "slug": collection.slug,
-                "git_url": collection.git_url,
-                "description": collection.description,
-                "owner": collection.owner,
-                "owner_email": collection.owner_email,
-                "owner_icon": collection.owner_icon,
-                "git_ref": collection.git_ref,
-                "last_synced": collection.last_synced,
-                "is_active": collection.is_active,
-                "created_at": collection.created_at,
-                "updated_at": collection.updated_at,
+                "id": plugin.id,
+                "name": plugin.name,
+                "slug": plugin.slug,
+                "git_url": plugin.git_url,
+                "description": plugin.description,
+                "owner": plugin.owner,
+                "owner_email": plugin.owner_email,
+                "owner_icon": plugin.owner_icon,
+                "git_ref": plugin.git_ref,
+                "last_synced": plugin.last_synced,
+                "is_active": plugin.is_active,
+                "created_at": plugin.created_at,
+                "updated_at": plugin.updated_at,
                 "statistics": {
                     "codebundle_count": codebundle_count,
                     "total_tasks": total_tasks
@@ -248,7 +273,7 @@ async def get_collection_by_slug(collection_slug: str):
         finally:
             db.close()
     except Exception as e:
-        logger.error(f"Error getting collection: {e}")
+        logger.error(f"Error getting plugin: {e}")
         return JSONResponse(
             status_code=500,
             content={"detail": "Internal server error"}
@@ -259,38 +284,43 @@ async def get_collection_by_slug(collection_slug: str):
 async def get_all_tasks(
     support_tags: str = None,  # Comma-separated list of tags
     search: str = None,
-    collection_slug: str = None,
+    collection_slug: str = None,  # legacy alias for plugin_slug
+    plugin_slug: str = None,
     limit: int = 100,
     offset: int = 0
 ):
-    """Search Tools (formerly "tasks") across all Skill Templates (codebundles) with filtering and pagination.
+    """Search Tasks across all Skills (codebundles) with filtering and pagination.
 
     The path `/api/v1/registry/tasks` and the JSON field `tasks[]` are kept for backward
     compatibility. Each returned item carries a `type` field of `"TaskSet"` (Runbook) or
     `"SLI"` (Monitor). User-facing surfaces (UI, MCP markdown, chat) map these to the
-    new vocabulary (Skill Template, Tool, Runbook, Monitor)."""
+    new vocabulary (Skill, Plugin, Task, Runbook, Monitor).
+
+    Accepts both `plugin_slug` (canonical) and `collection_slug` (legacy alias)."""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, Codebundle
+        from app.models import Plugin, Codebundle
         from sqlalchemy import func, and_, or_
         from sqlalchemy.dialects.postgresql import JSONB
         
         db = SessionLocal()
         try:
             from app.core.visibility import public_only
-            # Build the query — always join CodeCollection so we can scope to
-            # public-visibility collections (hidden CCs and their Skill Templates
+            # Build the query — always join Plugin so we can scope to
+            # public-visibility plugins (hidden Plugins and their Skills
             # do not appear on the public registry website).
             query = (
                 db.query(Codebundle)
-                .join(CodeCollection, Codebundle.codecollection_id == CodeCollection.id)
+                .join(Plugin, Codebundle.plugin_id == Plugin.id)
                 .filter(Codebundle.is_active == True)
             )
             query = public_only(query)
 
-            # Filter by collection if specified
-            if collection_slug:
-                query = query.filter(CodeCollection.slug == collection_slug)
+            # Filter by plugin if specified. `plugin_slug` wins; fall back to
+            # the legacy `collection_slug` alias.
+            selected_slug = plugin_slug or collection_slug
+            if selected_slug:
+                query = query.filter(Plugin.slug == selected_slug)
             
             # Filter by support tags if specified (multiple tags)
             if support_tags:
@@ -336,38 +366,60 @@ async def get_all_tasks(
                 if codebundle.support_tags:
                     clean_support_tags = [tag.strip() for tag in codebundle.support_tags if tag and tag.strip()]
                 
-                # Add TaskSet tasks (handle both old string format and new object format)
+                # Add TaskSet tasks (handle both old string format and new V13 object format)
                 if codebundle.tasks:
                     for task in codebundle.tasks:
+                        task_desc = codebundle.description
+                        read_only = None
+                        task_tags = []
+                        task_slug = None
+                        task_title = None
+
                         # Handle both old string format and new object format
                         if isinstance(task, str):
                             # Old format - just task name
                             task_name = task
                             task_id = codebundle.task_index.get(task_name, f"{codebundle.id}_task_{hash(task_name) % 10000}")
                         elif isinstance(task, dict):
-                            # New format - task object
-                            task_name = task.get('name', 'Unknown Task')
+                            # V13 plugin task object
+                            task_title = task.get('title')
+                            task_slug = task.get('name')
+                            task_name = task_title or task_slug or 'Unknown Task'
                             task_id = task.get('id', f"{codebundle.id}_task_{hash(task_name) % 10000}")
+                            task_desc = task.get('description') or task.get('doc') or codebundle.description
+                            read_only = task.get('readOnly', True)
+                            task_tags = [t.strip() for t in (task.get('tags') or []) if t]
                         else:
                             continue
                         
                         all_tasks.append({
                             "id": task_id,
                             "name": task_name,
+                            "title": task_title,
+                            "slug": task_slug,
                             "type": "TaskSet",
                             "codebundle_id": codebundle.id,
                             "codebundle_name": codebundle.display_name or codebundle.name,
                             "codebundle_slug": codebundle.slug,
-                            "collection_name": codebundle.codecollection.name,
-                            "collection_slug": codebundle.codecollection.slug,
-                            "description": codebundle.description,
+                            "collection_name": codebundle.plugin.name,
+                            "collection_slug": codebundle.plugin.slug,
+                            # Legacy `collection_*` keys are removed in the release after this one.
+                            "plugin_id": codebundle.plugin.id,
+                            "plugin_name": codebundle.plugin.name,
+                            "plugin_slug": codebundle.plugin.slug,
+                            "collection_id": codebundle.plugin.id,
+                            "description": task_desc,
+                            "read_only": read_only,
+                            "task_tags": task_tags,
+                            "script": task.get('script') if isinstance(task, dict) else None,
+                            "platform": codebundle.discovery_platform,
                             "support_tags": clean_support_tags,
                             "categories": codebundle.categories or [],
                             "author": codebundle.author,
                             "runbook_path": codebundle.runbook_path,
                             "runbook_source_url": codebundle.runbook_source_url,
-                            "git_url": codebundle.codecollection.git_url,
-                            "git_ref": codebundle.codecollection.git_ref
+                            "git_url": codebundle.plugin.git_url,
+                            "git_ref": codebundle.plugin.git_ref
                         })
                 
                 # Add SLI tasks (handle both old string format and new object format)
@@ -393,16 +445,23 @@ async def get_all_tasks(
                             "codebundle_id": codebundle.id,
                             "codebundle_name": codebundle.display_name or codebundle.name,
                             "codebundle_slug": codebundle.slug,
-                            "collection_name": codebundle.codecollection.name,
-                            "collection_slug": codebundle.codecollection.slug,
+                            "collection_name": codebundle.plugin.name,
+                            "collection_slug": codebundle.plugin.slug,
+                            # Legacy `collection_*` keys are removed in the release after this one.
+                            "plugin_id": codebundle.plugin.id,
+                            "plugin_name": codebundle.plugin.name,
+                            "plugin_slug": codebundle.plugin.slug,
+                            "collection_id": codebundle.plugin.id,
                             "description": codebundle.description,
+                            "script": sli.get('script') if isinstance(sli, dict) else None,
+                            "platform": codebundle.discovery_platform,
                             "support_tags": clean_support_tags,
                             "categories": codebundle.categories or [],
                             "author": codebundle.author,
                             "runbook_path": codebundle.runbook_path,
                             "runbook_source_url": codebundle.runbook_source_url,
-                            "git_url": codebundle.codecollection.git_url,
-                            "git_ref": codebundle.codecollection.git_ref
+                            "git_url": codebundle.plugin.git_url,
+                            "git_ref": codebundle.plugin.git_ref
                         })
             
             # Get all unique support tags for filtering
@@ -443,7 +502,8 @@ async def list_codebundles(
     limit: int = Query(50, description="Number of codebundles to return"), 
     offset: int = Query(0, description="Offset for pagination"),
     search: Optional[str] = Query(None, description="Search in name, display_name, or description"),
-    collection_id: Optional[int] = Query(None, description="Filter by collection ID"),
+    collection_id: Optional[int] = Query(None, description="Filter by collection ID (legacy alias for plugin_id)"),
+    plugin_id: Optional[int] = Query(None, description="Filter by plugin ID"),
     tags: Optional[str] = Query(None, description="Filter by support tags (comma-separated)"),
     platform: Optional[str] = Query(None, description="Filter by platform"),
     access_level: Optional[str] = Query(None, description="Filter by access level"),
@@ -453,7 +513,7 @@ async def list_codebundles(
     """List codebundles with pagination, search, and filters"""
     try:
         from app.core.database import SessionLocal
-        from app.models import Codebundle, CodeCollection
+        from app.models import Codebundle, Plugin
         import sqlalchemy
         from sqlalchemy import or_, desc, func
         
@@ -464,7 +524,7 @@ async def list_codebundles(
             # public-visibility collections.
             query = (
                 db.query(Codebundle)
-                .join(CodeCollection, Codebundle.codecollection_id == CodeCollection.id)
+                .join(Plugin, Codebundle.plugin_id == Plugin.id)
                 .filter(Codebundle.is_active == True)
             )
             query = public_only(query)
@@ -549,9 +609,11 @@ async def list_codebundles(
                     sort_by = "__relevance__"
                     query = query.order_by(relevance.desc(), Codebundle.name)
             
-            # Apply collection filter
-            if collection_id:
-                query = query.filter(Codebundle.codecollection_id == collection_id)
+            # Apply plugin filter. `plugin_id` is canonical; `collection_id`
+            # is the legacy alias and still accepted.
+            selected_plugin_id = plugin_id or collection_id
+            if selected_plugin_id:
+                query = query.filter(Codebundle.plugin_id == selected_plugin_id)
             
             # Apply tags filter (match any of the provided tags)
             if tags:
@@ -564,9 +626,12 @@ async def list_codebundles(
                 if tag_conditions:
                     query = query.filter(or_(*tag_conditions))
             
-            # Apply platform filter
+            # Apply platform filter (case-insensitive: callers may send
+            # "kubernetes", "Kubernetes", "POSTGRESQL", ...).
             if platform:
-                query = query.filter(Codebundle.discovery_platform == platform)
+                query = query.filter(
+                    func.lower(Codebundle.discovery_platform) == platform.strip().lower()
+                )
             
             # Apply access level filter
             if access_level:
@@ -594,8 +659,15 @@ async def list_codebundles(
             
             result = []
             for cb in codebundles:
-                # Get codecollection data separately to avoid lazy loading issues
-                collection = db.query(CodeCollection).filter(CodeCollection.id == cb.codecollection_id).first()
+                # Get plugin data separately to avoid lazy loading issues
+                plugin = db.query(Plugin).filter(Plugin.id == cb.plugin_id).first()
+                plugin_obj = {
+                    "id": plugin.id,
+                    "name": plugin.name,
+                    "slug": plugin.slug,
+                    "git_url": plugin.git_url,
+                    "git_ref": plugin.git_ref,
+                } if plugin else None
                 
                 result.append({
                     "id": cb.id,
@@ -635,12 +707,10 @@ async def list_codebundles(
                         "level_of_detail": cb.discovery_level_of_detail,
                         "runwhen_directory_path": cb.runwhen_directory_path
                     },
-                    "codecollection": {
-                        "id": collection.id,
-                        "name": collection.name,
-                        "slug": collection.slug,
-                        "git_url": collection.git_url
-                    } if collection else None
+                    # `plugin` is canonical; `codecollection` is the legacy
+                    # key, removed in the release after this one.
+                    "plugin": plugin_obj,
+                    "codecollection": plugin_obj
                 })
             
             return {
@@ -658,42 +728,43 @@ async def list_codebundles(
         logger.error(f"Error listing codebundles: {e}")
         return {"codebundles": [], "total_count": 0, "pagination": {"limit": limit, "offset": offset, "has_more": False}}
 
-@app.get("/api/v1/collections/{collection_slug}/codebundles/{codebundle_slug}")
-async def get_codebundle_by_slug(collection_slug: str, codebundle_slug: str):
-    """Get a specific codebundle by collection slug and codebundle slug"""
+@app.get("/api/v1/plugins/{plugin_slug}/skills/{skill_slug}")
+@app.get("/api/v1/collections/{plugin_slug}/codebundles/{skill_slug}")
+async def get_codebundle_by_slug(plugin_slug: str, skill_slug: str):
+    """Get a specific skill by plugin slug and skill slug (legacy `/collections/{slug}/codebundles/{slug}` kept as an alias)."""
     try:
         from app.core.database import SessionLocal
-        from app.models import Codebundle, CodeCollection
+        from app.models import Codebundle, Plugin
         
         db = SessionLocal()
         try:
             from app.core.visibility import public_only
-            # First find the collection. Hidden CCs are treated as 404 from
+            # First find the plugin. Hidden Plugins are treated as 404 from
             # the public website even though PAPI can still resolve them.
-            collection = public_only(
-                db.query(CodeCollection).filter(
-                    CodeCollection.slug == collection_slug,
-                    CodeCollection.is_active == True,
+            plugin = public_only(
+                db.query(Plugin).filter(
+                    Plugin.slug == plugin_slug,
+                    Plugin.is_active == True,
                 )
             ).first()
 
-            if not collection:
+            if not plugin:
                 return JSONResponse(
                     status_code=404,
-                    content={"detail": f"Collection '{collection_slug}' not found"}
+                    content={"detail": f"Plugin '{plugin_slug}' not found"}
                 )
             
-            # Then find the codebundle within that collection
+            # Then find the codebundle within that plugin
             codebundle = db.query(Codebundle).filter(
-                Codebundle.codecollection_id == collection.id,
-                Codebundle.slug == codebundle_slug,
+                Codebundle.plugin_id == plugin.id,
+                Codebundle.slug == skill_slug,
                 Codebundle.is_active == True
             ).first()
             
             if not codebundle:
                 return JSONResponse(
                     status_code=404,
-                    content={"detail": f"Codebundle '{codebundle_slug}' not found in collection '{collection_slug}'"}
+                    content={"detail": f"Codebundle '{skill_slug}' not found in plugin '{plugin_slug}'"}
                 )
             
             return {
@@ -726,6 +797,8 @@ async def get_codebundle_by_slug(collection_slug: str, codebundle_slug: str):
                 "minimum_iam_requirements": codebundle.minimum_iam_requirements or [],
                 "ai_enhanced_metadata": codebundle.ai_enhanced_metadata or {},
                 "last_enhanced": codebundle.last_enhanced,
+                # Top-level platform for easy access by MCP / API consumers
+                "platform": codebundle.discovery_platform,
                 # Discovery information
                 "configuration_type": {
                     "type": "Automatically Discovered" if codebundle.has_genrules else "Manual",
@@ -738,11 +811,21 @@ async def get_codebundle_by_slug(collection_slug: str, codebundle_slug: str):
                     "level_of_detail": codebundle.discovery_level_of_detail,
                     "runwhen_directory_path": codebundle.runwhen_directory_path
                 },
+                # `plugin` is canonical; `codecollection` is the legacy key,
+                # removed in the release after this one.
+                "plugin": {
+                    "id": plugin.id,
+                    "name": plugin.name,
+                    "slug": plugin.slug,
+                    "git_url": plugin.git_url,
+                    "git_ref": plugin.git_ref,
+                },
                 "codecollection": {
-                    "id": collection.id,
-                    "name": collection.name,
-                    "slug": collection.slug,
-                    "git_url": collection.git_url
+                    "id": plugin.id,
+                    "name": plugin.name,
+                    "slug": plugin.slug,
+                    "git_url": plugin.git_url,
+                    "git_ref": plugin.git_ref,
                 }
             }
         finally:
@@ -759,7 +842,7 @@ async def get_recent_codebundles():
     """Get the 10 most recently updated codebundles based on git update date"""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, Codebundle
+        from app.models import Plugin, Codebundle
         from sqlalchemy import desc
         
         db = SessionLocal()
@@ -769,11 +852,11 @@ async def get_recent_codebundles():
             # excluding rw-generic-codecollection and any hidden CCs.
             codebundles = public_only(
                 db.query(Codebundle).join(
-                    CodeCollection, Codebundle.codecollection_id == CodeCollection.id
+                    Plugin, Codebundle.plugin_id == Plugin.id
                 ).filter(
                     Codebundle.is_active == True,
                     Codebundle.git_updated_at.isnot(None),
-                    CodeCollection.slug != 'rw-generic-codecollection',
+                    Plugin.slug != 'rw-generic-codecollection',
                 )
             ).order_by(
                 desc(Codebundle.git_updated_at)
@@ -781,8 +864,8 @@ async def get_recent_codebundles():
             
             result = []
             for cb in codebundles:
-                collection = db.query(CodeCollection).filter(
-                    CodeCollection.id == cb.codecollection_id
+                plugin = db.query(Plugin).filter(
+                    Plugin.id == cb.plugin_id
                 ).first()
                 
                 result.append({
@@ -791,8 +874,12 @@ async def get_recent_codebundles():
                     "slug": cb.slug,
                     "display_name": cb.display_name or cb.name,
                     "description": cb.description[:150] + "..." if cb.description and len(cb.description) > 150 else cb.description,
-                    "collection_name": collection.name if collection else "Unknown",
-                    "collection_slug": collection.slug if collection else "",
+                    # `plugin_*` are canonical; `collection_*` are legacy
+                    # aliases removed in the release after this one.
+                    "plugin_name": plugin.name if plugin else "Unknown",
+                    "plugin_slug": plugin.slug if plugin else "",
+                    "collection_name": plugin.name if plugin else "Unknown",
+                    "collection_slug": plugin.slug if plugin else "",
                     "platform": cb.discovery_platform or "Unknown",
                     "task_count": cb.task_count or 0,
                     "git_updated_at": cb.git_updated_at.isoformat() if cb.git_updated_at else None,
@@ -809,12 +896,12 @@ async def get_recent_codebundles():
 
 @app.get("/api/v1/registry/recent-tasks")
 async def get_recent_tasks():
-    """Get the 10 most recently added Tools (Runbooks / Monitors) based on git update date.
+    """Get the 10 most recently added Tasks (Runbooks / Monitors) based on git update date.
 
-    Path and response field names retained for backward compatibility; `tasks` → `Tools`."""
+    Path and response field names retained for backward compatibility; `tasks` → `Tasks`."""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, Codebundle
+        from app.models import Plugin, Codebundle
         from sqlalchemy import desc
         
         db = SessionLocal()
@@ -824,53 +911,70 @@ async def get_recent_tasks():
             # excluding rw-generic-codecollection and hidden CCs.
             codebundles = public_only(
                 db.query(Codebundle).join(
-                    CodeCollection, Codebundle.codecollection_id == CodeCollection.id
+                    Plugin, Codebundle.plugin_id == Plugin.id
                 ).filter(
                     Codebundle.is_active == True,
                     Codebundle.git_updated_at.isnot(None),
                     Codebundle.tasks.isnot(None),
-                    CodeCollection.slug != 'rw-generic-codecollection',
+                    Plugin.slug != 'rw-generic-codecollection',
                 )
             ).order_by(
                 desc(Codebundle.git_updated_at)
             ).limit(100).all()
             
-            result = []
+            result: List[dict] = []
+            task_lists = []
             for cb in codebundles:
-                collection = db.query(CodeCollection).filter(
-                    CodeCollection.id == cb.codecollection_id
+                plugin = db.query(Plugin).filter(
+                    Plugin.id == cb.plugin_id
                 ).first()
                 
-                # Skip if somehow we got a generic collection (shouldn't happen)
-                if collection and collection.slug == 'rw-generic-codecollection':
+                # Skip if somehow we got a generic plugin (shouldn't happen)
+                if plugin and plugin.slug == 'rw-generic-codecollection':
                     continue
                 
-                # Extract task names from the codebundle
+                # Extract task names from the codebundle. `title` is the
+                # human-readable label; `name` remains the stable tool slug.
+                entries = []
                 if cb.tasks:
                     for task in cb.tasks:
-                        # Handle both string and dict formats
                         if isinstance(task, str):
                             task_name = task
+                            task_slug = task
                         elif isinstance(task, dict):
-                            task_name = task.get('name', 'Unknown Task')
+                            task_name = task.get('title') or task.get('name') or 'Unknown Task'
+                            task_slug = task.get('name') or task_name
                         else:
                             continue
                         
-                        result.append({
+                        entries.append({
                             "task_name": task_name,
+                            "task_slug": task_slug,
                             "codebundle_name": cb.display_name or cb.name,
                             "codebundle_slug": cb.slug,
-                            "collection_name": collection.name if collection else "Unknown",
-                            "collection_slug": collection.slug if collection else "",
+                            # `plugin_*` are canonical; `collection_*` are
+                            # legacy aliases removed in the release after this one.
+                            "plugin_id": plugin.id if plugin else None,
+                            "plugin_name": plugin.name if plugin else "Unknown",
+                            "plugin_slug": plugin.slug if plugin else "",
+                            "collection_id": plugin.id if plugin else None,
+                            "collection_name": plugin.name if plugin else "Unknown",
+                            "collection_slug": plugin.slug if plugin else "",
                             "git_updated_at": cb.git_updated_at.isoformat() if cb.git_updated_at else None,
                         })
-                        
-                        # Stop once we have 20 tasks
+                if entries:
+                    task_lists.append(entries)
+            
+            # Round-robin across skills so the flipboard shows diverse tools
+            # instead of five consecutive tools from the same skill.
+            index = 0
+            while len(result) < 20 and any(index < len(entries) for entries in task_lists):
+                for entries in task_lists:
+                    if index < len(entries):
+                        result.append(entries[index])
                         if len(result) >= 20:
                             break
-                
-                if len(result) >= 20:
-                    break
+                index += 1
             
             return result[:20]
         finally:
@@ -931,35 +1035,35 @@ async def get_registry_stats():
     """Get registry-wide statistics for the homepage"""
     try:
         from app.core.database import SessionLocal
-        from app.models import CodeCollection, Codebundle
+        from app.models import Plugin, Codebundle
         from sqlalchemy import func
         
         db = SessionLocal()
         try:
             from app.core.visibility import public_only
-            # Count public collections only — homepage stats shouldn't expose
-            # the existence of hidden CCs.
-            collections_count = public_only(
-                db.query(CodeCollection).filter(CodeCollection.is_active == True)
+            # Count public plugins only — homepage stats shouldn't expose
+            # the existence of hidden Plugins.
+            plugins_count = public_only(
+                db.query(Plugin).filter(Plugin.is_active == True)
             ).count()
 
-            # Count codebundles belonging to public collections.
+            # Count codebundles belonging to public plugins.
             cb_query = (
                 db.query(Codebundle)
-                .join(CodeCollection, Codebundle.codecollection_id == CodeCollection.id)
+                .join(Plugin, Codebundle.plugin_id == Plugin.id)
                 .filter(Codebundle.is_active == True)
             )
             codebundles_count = public_only(cb_query).count()
 
             # Count tasks and SLIs using the authoritative integer fields
             # (task_count, sli_count) set by the canonical parser. Scoped to
-            # public CCs so the homepage stays consistent.
+            # public Plugins so the homepage stays consistent.
             stats = public_only(
                 db.query(
                     func.coalesce(func.sum(Codebundle.task_count), 0).label('total_tasks'),
                     func.coalesce(func.sum(Codebundle.sli_count), 0).label('total_slis')
                 )
-                .join(CodeCollection, Codebundle.codecollection_id == CodeCollection.id)
+                .join(Plugin, Codebundle.plugin_id == Plugin.id)
                 .filter(Codebundle.is_active == True)
             ).first()
             
@@ -977,7 +1081,10 @@ async def get_registry_stats():
             # 0.4×/0.5×/0.6× ramp left over from scaffolding and was
             # never displayed in the UI.
             return {
-                "collections": collections_count,
+                # `plugins` is canonical; `collections` is the legacy alias,
+                # removed in the release after this one.
+                "plugins": plugins_count,
+                "collections": plugins_count,
                 "codebundles": codebundles_count,
                 "tasks": total_items,
                 "slis": total_slis,
@@ -986,7 +1093,7 @@ async def get_registry_stats():
             db.close()
     except Exception as e:
         logger.error(f"Error getting stats: {e}")
-        return {"collections": 0, "codebundles": 0, "tasks": 0, "slis": 0}
+        return {"plugins": 0, "collections": 0, "codebundles": 0, "tasks": 0, "slis": 0}
 
 
 if __name__ == "__main__":

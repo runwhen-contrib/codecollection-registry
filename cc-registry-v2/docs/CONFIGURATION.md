@@ -145,18 +145,30 @@ Defines all Celery Beat scheduled tasks. Located at `cc-registry-v2/schedules.ya
 
 See [SCHEDULES.md](SCHEDULES.md) for the schedule format reference.
 
-### `codecollections.yaml`
+### `plugins.yaml`
 
-Defines which git repositories to index. Located at the repo root (`codecollections.yaml`), used by the MCP indexer.
+Defines which git repositories to index and how. Located at the repo root
+(`plugins.yaml`) and baked into the backend image at `/app/plugins.yaml`
+(override with the `PLUGIN_SOURCES_FILE` env var). One source per git repo;
+with `discover: auto` every directory under `plugins/` that contains a
+`plugin.yaml` becomes a Plugin. Only plugins that must differ from what the
+repository declares need an entry under `overrides:`.
 
 ```yaml
-codecollections:
-  - name: "RunWhen CLI CodeCollection"
-    slug: rw-cli-codecollection
-    git_url: https://github.com/runwhen-contrib/rw-cli-codecollection
+plugin_sources:
+  - name: RunWhen Plugins
+    git_url: https://github.com/runwhen-contrib/runwhen-plugins
+    git_ref: main
     owner: RunWhen
-    description: "CLI-based automation codebundles"
+    discover: auto          # walk plugins/*/plugin.yaml
+    visibility: public      # default for discovered plugins
+    overrides:
+      core: { visibility: hidden }
 ```
+
+The legacy `codecollections.yaml` file and its `codecollections:` key are
+still read for one release when `plugins.yaml` is absent (the loader logs a
+deprecation warning). See `cc-registry-v2/backend/app/core/plugin_sources.py`.
 
 ### `cc-registry-v2/sources.yaml`
 

@@ -1,5 +1,5 @@
 """
-Chat Service for CodeCollection Query System
+Chat Service for Plugin Query System
 Implements RAG (Retrieval-Augmented Generation) for answering questions about codecollection tasks
 """
 import json
@@ -10,7 +10,7 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_, and_, Text, cast, String
 
-from app.models import Codebundle, CodeCollection, AIConfiguration
+from app.models import Codebundle, Plugin, AIConfiguration
 from app.services.ai_service import AIEnhancementService
 from app.services.ai_prompts import AIPrompts
 
@@ -131,8 +131,8 @@ class ChatService:
             if search_conditions:
                 query = query.filter(or_(*search_conditions))
             
-            # Join with CodeCollection for additional context
-            query = query.join(CodeCollection)
+            # Join with Plugin for additional context
+            query = query.join(Plugin)
             
             # Execute query and get results
             codebundles = query.limit(limit * 2).all()  # Get more than needed for ranking
@@ -144,15 +144,15 @@ class ChatService:
             result_tasks = []
             for codebundle, score in ranked_tasks[:limit]:
                 # Get collection info
-                collection = codebundle.codecollection
+                plugin = codebundle.plugin
                 
                 # Prepare task data
                 task_data = {
                     "id": codebundle.id,
                     "codebundle_name": codebundle.display_name or codebundle.name,
                     "codebundle_slug": codebundle.slug,
-                    "collection_name": collection.name,
-                    "collection_slug": collection.slug,
+                    "collection_name": plugin.name,
+                    "collection_slug": plugin.slug,
                     "description": codebundle.ai_enhanced_description if (include_enhanced_descriptions and codebundle.ai_enhanced_description) else codebundle.description,
                     "support_tags": codebundle.support_tags or [],
                     "tasks": codebundle.tasks or [],
@@ -390,7 +390,7 @@ class ChatService:
         if not task_names:
             return f"""**No Matching Tasks Found**
 
-I couldn't find any tasks in the CodeCollection registry that match your request for "{question}".
+I couldn't find any Tasks in the Plugin registry that match your request for "{question}".
 
 **Would you like these tasks added to the registry?**
 
@@ -408,7 +408,7 @@ You can create a GitHub issue to request these tasks be added to the registry.""
         
         answer_parts.extend([
             "",
-            "These are the available tasks from the CodeCollection registry that match your query."
+            "These are the available Tasks from the Plugin registry that match your query."
         ])
         
         return "\n".join(answer_parts)

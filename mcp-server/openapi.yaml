@@ -63,8 +63,8 @@ tags:
     description: MCP tool discovery and execution
   - name: CodeBundles
     description: REST endpoints for CodeBundle operations
-  - name: Collections
-    description: REST endpoints for CodeCollection operations
+  - name: Plugins
+    description: REST endpoints for Plugin operations (formerly "CodeCollection")
   - name: Libraries
     description: REST endpoints for library search
   - name: Documentation
@@ -180,10 +180,12 @@ paths:
         |------|----------|-------------|
         | `find_codebundle` | search | Semantic search for codebundles by natural language query |
         | `search_codebundles` | search | Keyword search for codebundles with tag/platform filters |
-        | `list_codebundles` | info | List all codebundles, optionally filtered by collection |
-        | `get_codebundle_details` | info | Get full details for a specific codebundle |
-        | `find_codecollection` | search | Search for codecollections by query |
-        | `list_codecollections` | info | List all codecollections |
+        | `list_codebundles` | info | List all Skills, optionally filtered by Plugin |
+        | `get_codebundle_details` | info | Get full details for a specific Skill |
+        | `find_plugin` | search | Search for Plugins by query (canonical) |
+        | `list_plugins` | info | List all Plugins (canonical) |
+        | `find_codecollection` | search | Deprecated alias for `find_plugin` |
+        | `list_codecollections` | info | Deprecated alias for `list_plugins` |
         | `keyword_usage_help` | search | Get help on Robot Framework keywords |
         | `find_library_info` | search | Search for library information |
         | `find_documentation` | search | Search documentation, guides, and FAQs |
@@ -369,12 +371,12 @@ paths:
                   slug:
                     type: string
 
-  /api/collections:
+  /api/plugins:
     get:
-      tags: [Collections]
-      summary: List collections
-      description: Get all codecollections with codebundle counts.
-      operationId: getCollections
+      tags: [Plugins]
+      summary: List plugins
+      description: Get all Plugins with Skill counts (canonical).
+      operationId: getPlugins
       parameters:
         - name: format
           in: query
@@ -385,16 +387,68 @@ paths:
           description: Output format
       responses:
         "200":
-          description: Collection list
+          description: Plugin list
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  collections:
+                  plugins:
                     type: array
                     items:
-                      $ref: "#/components/schemas/CodeCollection"
+                      $ref: "#/components/schemas/Plugin"
+
+  /api/plugins/{slug}:
+    get:
+      tags: [Plugins]
+      summary: Get a plugin by slug
+      description: Get a single Plugin by slug (canonical).
+      operationId: getPluginBySlug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Plugin slug
+      responses:
+        "200":
+          description: Plugin
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plugin"
+        "404":
+          description: Plugin not found
+
+  /api/collections:
+    get:
+      tags: [Plugins]
+      summary: List plugins (deprecated alias)
+      description: |
+        Deprecated alias for `GET /api/plugins`. Removed in a later release.
+      operationId: getCollections
+      deprecated: true
+      parameters:
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [markdown, json, summary]
+            default: json
+          description: Output format
+      responses:
+        "200":
+          description: Plugin list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plugins:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Plugin"
 
   /api/libraries/search:
     get:
@@ -541,7 +595,7 @@ components:
           properties:
             codebundles:
               type: integer
-            collections:
+            plugins:
               type: integer
             libraries:
               type: integer
@@ -680,15 +734,15 @@ components:
         sli_count:
           type: integer
 
-    CodeCollection:
+    Plugin:
       type: object
       properties:
         slug:
           type: string
-          example: aws-c7n-codecollection
+          example: aws-c7n
         name:
           type: string
-          example: AWS Cloud/Custodian CodeCollection
+          example: RunWhen AWS Plugin
         description:
           type: string
         git_url:
