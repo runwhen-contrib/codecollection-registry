@@ -153,11 +153,17 @@ def _read_yaml(path: Path) -> Dict[str, Any]:
 # Config-file resolution + parse cache
 # ---------------------------------------------------------------------------
 def _candidate_paths() -> List[Path]:
-    """Ordered config-file candidates (first existing wins)."""
+    """Ordered config-file candidates (first existing wins).
+
+    ``parents`` is indexed defensively: inside the container the module lives
+    at ``/app/app/core``, whose parents are only ``/app/app``, ``/app`` and
+    ``/``, so a bare ``parents[3]`` raised ``IndexError``.
+    """
     core_dir = Path(__file__).resolve().parent          # .../app/core
-    backend_dir = core_dir.parents[1]                    # .../backend
-    cc_registry_dir = core_dir.parents[2]                # .../cc-registry-v2
-    repo_root = core_dir.parents[3]                      # .../codecollection-registry
+    parents = list(core_dir.parents)
+    backend_dir = parents[1] if len(parents) > 1 else core_dir
+    cc_registry_dir = parents[2] if len(parents) > 2 else backend_dir
+    repo_root = parents[3] if len(parents) > 3 else cc_registry_dir
 
     raw = [
         Path(settings.PLUGIN_SOURCES_FILE),
